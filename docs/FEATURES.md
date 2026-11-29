@@ -135,7 +135,7 @@ Details and security notes: [docs/kb/rich-formats.md](kb/rich-formats.md).
 
 ## 12. Locked notes, sticky notes, appearance
 
-![ClipFox popup, desktop notes and Appearance preferences](assets/ui-v12.png)
+![ClipFox popup, desktop notes and Appearance preferences](assets/ui-overview.png)
 
 ### Locked notes (popup integration of the vault, see docs/kb/vault.md)
 | Feature | Status |

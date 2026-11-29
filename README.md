@@ -7,6 +7,19 @@ A fast, private, open-source clipboard manager and screenshot tool.<br>
 Mac: universal app for Apple silicon (M1–M5) and Intel Macs · macOS 13 Ventura or later · Windows 10/11 (x64 and ARM64) · GPL-3.0
 </p>
 
+<p align="center">
+  <a href="https://nazmulgit.github.io/ClipFox/"><b>Website</b></a> ·
+  <a href="https://github.com/NazmulGit/ClipFox/releases/latest"><b>Download for Mac</b> (.dmg)</a> ·
+  <a href="https://github.com/NazmulGit/ClipFox/releases/latest"><b>Download for Windows</b> (setup .exe)</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/NazmulGit/ClipFox/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/NazmulGit/ClipFox?color=f07a1a&label=release"></a>
+  <a href="https://github.com/NazmulGit/ClipFox/actions/workflows/windows.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/NazmulGit/ClipFox/windows.yml?branch=main&label=build"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-1b1838">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-2b2560"></a>
+</p>
+
 ---
 
 ClipFox keeps everything you copy in a local database. You can search it, organise it, transform it and paste it

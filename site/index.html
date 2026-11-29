@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ClipFox — Clipboard & Screenshot for Mac and Windows</title>
+<meta name="description" content="ClipFox is a fast, private, open-source clipboard manager and screenshot tool for Mac and Windows: clipboard history, Lightshot-style screenshots with free upload and share links, Beautify frames, locked sticky notes and encrypted Mac↔PC sync.">
+<meta property="og:title" content="ClipFox — Clipboard & Screenshot for Mac and Windows">
+<meta property="og:description" content="Clipboard history, Lightshot-style screenshots, Beautify frames, locked sticky notes and encrypted Mac↔PC sync. Free and open source.">
+<meta property="og:image" content="assets/icon-1024.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#1b1838">
+<link rel="icon" type="image/png" href="assets/icon-256.png">
+<style>
+:root{
+  --bg:#fbf8f4; --bg2:#f3eee7; --card:#ffffff; --ink:#1d1a2e; --muted:#5d5873; --line:#e6dfd5;
+  --fox:#f07a1a; --fox2:#ff9d3c; --indigo:#1b1838; --indigo2:#2b2560; --ok:#1f9d55;
+  --shadow:0 1px 2px rgba(20,16,40,.06),0 10px 30px rgba(20,16,40,.08); --r:18px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#121022;--bg2:#181530;--card:#1d1a36;--ink:#f1eefb;--muted:#a9a3c4;--line:#2d2950;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 12px 34px rgba(0,0,0,.35);color-scheme:dark}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--fox);text-decoration:none} a:hover{text-decoration:underline}
+img{max-width:100%;display:block}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+/* nav */
+nav{position:sticky;top:0;z-index:10;backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);background:color-mix(in srgb,var(--bg) 82%,transparent);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:22px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--ink);font-size:18px}
+.brand img{width:30px;height:30px;border-radius:8px}
+nav .links{display:flex;gap:20px;margin-left:auto;font-size:15px}
+nav .links a{color:var(--muted)} nav .links a:hover{color:var(--ink);text-decoration:none}
+@media (max-width:720px){nav .links a:not(.gh){display:none}}
+/* hero */
+.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 600px at 80% -10%,#3a2f86 0,transparent 60%),radial-gradient(900px 500px at 0% 0%,#2a1f5c 0,transparent 55%),var(--indigo);color:#fff}
+.hero .wrap{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center;padding-top:72px;padding-bottom:80px}
+@media (max-width:900px){.hero .wrap{grid-template-columns:1fr;padding-top:48px;padding-bottom:56px}}
+.badge{display:inline-flex;gap:8px;align-items:center;font-size:13px;font-weight:600;letter-spacing:.02em;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18)}
+.badge b{color:var(--fox2)}
+h1{font-size:clamp(38px,5.6vw,64px);line-height:1.04;margin:18px 0 16px;letter-spacing:-.02em}
+h1 span{background:linear-gradient(90deg,var(--fox2),#ffd29a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,2vw,20px);color:#d9d4f3;max-width:34em;margin:0 0 28px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 20px;border-radius:12px;font-weight:650;font-size:16px;border:1px solid transparent;transition:transform .12s ease,box-shadow .12s ease;cursor:pointer}
+.btn:hover{text-decoration:none;transform:translateY(-1px)}
+.btn-primary{background:linear-gradient(180deg,var(--fox2),var(--fox));color:#fff;box-shadow:0 8px 24px rgba(240,122,26,.35)}
+.btn-ghost{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.22)}
+.btn svg{width:20px;height:20px;flex:none}
+.cta-note{width:100%;font-size:13.5px;color:#b8b1dc;margin-top:6px}
+.cta-note a{color:#ffd29a}
+.hero-art{position:relative;justify-self:center}
+.hero-art .shot{width:min(420px,92vw);border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}
+.hero-art .fox{position:absolute;width:120px;right:-18px;bottom:-26px;border-radius:28px;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+@media (max-width:900px){.hero-art .fox{width:88px;right:4px}}
+/* sections */
+section{padding:84px 0}
+section.alt{background:var(--bg2)}
+.eyebrow{color:var(--fox);font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+h2{font-size:clamp(28px,3.6vw,40px);line-height:1.12;margin:10px 0 14px;letter-spacing:-.015em}
+.sub{color:var(--muted);font-size:18px;max-width:46em;margin:0 0 40px}
+.grid{display:grid;gap:18px}
+.g3{grid-template-columns:repeat(3,1fr)} .g2{grid-template-columns:repeat(2,1fr)}
+@media (max-width:900px){.g3,.g2{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px;box-shadow:var(--shadow)}
+.card h3{margin:12px 0 6px;font-size:19px}
+.card p{margin:0;color:var(--muted)}
+.ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--fox) 14%,transparent);color:var(--fox)}
+.ic svg{width:24px;height:24px}
+.feature{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;margin-top:40px}
+.feature.rev .txt{order:2}
+@media (max-width:900px){.feature{grid-template-columns:1fr;gap:24px}.feature.rev .txt{order:0}}
+.feature img{border-radius:14px;box-shadow:var(--shadow);border:1px solid var(--line);background:var(--card)}
+.feature ul{padding-left:20px;margin:14px 0 0;color:var(--muted)} .feature li{margin:6px 0}
+.feature li b{color:var(--ink)}
+/* platforms */
+.plat{display:flex;flex-direction:column;gap:14px}
+.plat .head{display:flex;align-items:center;gap:12px}
+.plat .head svg{width:30px;height:30px}
+.plat dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:15px}
+.plat dt{color:var(--muted)} .plat dd{margin:0}
+.plat .btn{align-self:flex-start}
+.btn-solid{background:var(--indigo);color:#fff} @media (prefers-color-scheme:dark){.btn-solid{background:var(--fox);}}
+/* table */
+.tbl{overflow-x:auto;border-radius:var(--r);border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:15px}
+th,td{text-align:left;padding:13px 18px;border-bottom:1px solid var(--line)}
+th{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:color-mix(in srgb,var(--bg2) 60%,transparent)}
+tr:last-child td{border-bottom:0}
+kbd{font:600 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:4px 7px;border-radius:7px;border:1px solid var(--line);border-bottom-width:2px;background:var(--bg)}
+/* faq */
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-bottom:12px}
+summary{cursor:pointer;font-weight:650;list-style:none} summary::-webkit-details-marker{display:none}
+summary::after{content:"+";float:right;color:var(--fox);font-weight:700} details[open] summary::after{content:"–"}
+details p{color:var(--muted);margin:10px 0 0}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg2);padding:2px 6px;border-radius:6px}
+footer{border-top:1px solid var(--line);padding:36px 0 calc(36px + env(safe-area-inset-bottom,0px));color:var(--muted);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer .brand{font-size:16px}
+footer .sp{margin-left:auto}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="#"><img src="assets/icon-256.png" alt="">ClipFox</a>
+  <div class="links">
+    <a href="#features">Features</a><a href="#screenshots">Screenshots</a><a href="#download">Download</a><a href="#faq">FAQ</a>
+    <a class="gh" href="https://github.com/NazmulGit/ClipFox">GitHub ↗</a>
+  </div>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <div>
+    <span class="badge"><b id="ver">v2</b> · Free &amp; open source · Mac + Windows</span>
+    <h1>Your clipboard,<br><span>remembered.</span></h1>
+    <p class="lead">ClipFox keeps everything you copy, so you can search it and paste it again with one keystroke. It also takes Lightshot-style screenshots you can annotate, beautify and share by link. Private by default, and the same on Mac and PC.</p>
+    <div class="cta">
+      <a class="btn btn-primary" id="dl-main" href="https://github.com/NazmulGit/ClipFox/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 19h16"/></svg>
+        <span id="dl-main-label">Download ClipFox</span>
+      </a>
+      <a class="btn btn-ghost" id="dl-alt" href="https://github.com/NazmulGit/ClipFox/releases/latest">Other platforms</a>
+      <div class="cta-note" id="dl-note">macOS 13+ (Apple silicon &amp; Intel) · Windows 10/11 (x64 &amp; ARM64) · <a href="https://github.com/NazmulGit/ClipFox">Source on GitHub</a></div>
+    </div>
+  </div>
+  <div class="hero-art">
+    <img class="shot" src="assets/screenshot-quickpaste-dark.png" alt="ClipFox Quick Paste popup showing clipboard history">
+    <img class="fox" src="assets/icon-256.png" alt="">
+  </div>
+</div></header>
+
+<section id="features"><div class="wrap">
+  <div class="eyebrow">Everything in one app</div>
+  <h2>Clipboard history and screenshots, done properly.</h2>
+  <p class="sub">One small app replaces a clipboard manager, a screenshot tool and a sticky-notes app, with no account and no tracking.</p>
+  <div class="grid g3">
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg></div>
+      <h3>Clipboard history</h3><p>Every copy is saved automatically: text, rich text, images and files. Search as you type, paste with Return, or use positions 1–10.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg></div>
+      <h3>Lightshot-style screenshots</h3><p>Select an area, annotate with arrows, text, blur and numbered steps, then copy, save, print, pin or share a link.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></div>
+      <h3>Beautify</h3><p>Wrap screenshots in gradient backgrounds, rounded corners, shadows and window frames. 19 professional presets.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+      <h3>Locked sticky notes</h3><p>Lock notes so they can't be deleted by mistake and are encrypted on disk. Unlock with Touch ID, Windows Hello or a password.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.6 1.5A4 4 0 0 1 17 18H7z"/><path d="M10 13l2 2 3-3"/></svg></div>
+      <h3>Encrypted Mac ↔ PC sync</h3><p>Point both apps at your Google Drive, OneDrive, Dropbox or iCloud folder. History syncs end-to-end encrypted, with no account.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m17 14 3 3-3 3"/></svg></div>
+      <h3>Paste exactly how you want</h3><p>Keep full formatting, or paste as plain text, rich text, Markdown or HTML. Plus UPPER/lower case, trim, slugify and more.</p></div>
+  </div>
+</div></section>
+
+<section class="alt" id="screenshots"><div class="wrap">
+  <div class="eyebrow">See it</div>
+  <h2>Fast to use, nice to look at.</h2>
+  <div class="feature">
+    <div class="txt">
+      <h3 style="font-size:24px;margin:0">Quick Paste at the caret</h3>
+      <ul>
+        <li><b>One hotkey</b> opens your history right where you're typing.</li>
+        <li><b>Type to search</b> with wildcards, phrases or regex.</li>
+        <li><b>Groups, sticky clips and favourites</b> keep the important things on top.</li>
+        <li><b>Thumbnails, colour swatches and badges</b> show what's in each clip.</li>
+      </ul>
+    </div>
+    <img src="assets/screenshot-quickpaste.png" alt="Quick Paste popup in light mode" loading="lazy">
+  </div>
+  <div class="feature rev">
+    <div class="txt">
+      <h3 style="font-size:24px;margin:0">Annotate like a pro</h3>
+      <ul>
+        <li><b>Pen, line, arrow, rectangle, ellipse, marker, text.</b></li>
+        <li><b>Blur or pixelate</b> anything private before you share.</li>
+        <li><b>Numbered steps</b> for how-to guides.</li>
+        <li><b>Free upload</b> gives you a share link in one click.</li>
+      </ul>
+    </div>
+    <img src="assets/annotation-tools.png" alt="Screenshot annotation tools" loading="lazy">
+  </div>
+  <div class="feature">
+    <div class="txt">
+      <h3 style="font-size:24px;margin:0">Beautify in one click</h3>
+      <ul>
+        <li><b>Gradients, padding, rounded corners and soft shadows.</b></li>
+        <li><b>Window and browser frames</b> for product shots.</li>
+        <li><b>Auto-apply</b> to every screenshot if you like.</li>
+      </ul>
+    </div>
+    <img src="assets/beautify-presets.png" alt="Beautify presets" loading="lazy">
+  </div>
+  <div class="feature rev">
+    <div class="txt">
+      <h3 style="font-size:24px;margin:0">Make it yours</h3>
+      <ul>
+        <li><b>Light, dark or system</b>, accent colours and custom themes.</li>
+        <li><b>Desktop sticky notes</b> in six colours, lockable.</li>
+        <li><b>Row density, timestamps, app icons</b> and more.</li>
+      </ul>
+    </div>
+    <img src="assets/ui-overview.png" alt="Popup, sticky notes and appearance settings" loading="lazy">
+  </div>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <div class="eyebrow">Download</div>
+  <h2>Free for Mac and Windows.</h2>
+  <p class="sub">Native on both platforms (Swift on Mac, .NET on Windows), with no Electron. Your history stays on your computer unless you turn on sync.</p>
+  <div class="grid g2">
+    <div class="card plat">
+      <div class="head"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.6 2.8-1.4z"/></svg><h3 style="margin:0">ClipFox for Mac</h3></div>
+      <dl><dt>Requires</dt><dd>macOS 13 Ventura or later</dd><dt>Chips</dt><dd>Apple silicon (M1–M5) and Intel, one universal app</dd><dt>File</dt><dd><code id="mac-file">ClipFox-…-universal.dmg</code></dd></dl>
+      <a class="btn btn-solid" id="dl-mac" href="https://github.com/NazmulGit/ClipFox/releases/latest">Download for Mac</a>
+    </div>
+    <div class="card plat">
+      <div class="head"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.4 4.5v7H3zM11.3 4.4 21 3v8.5h-9.7zM3 12.4h7.4v7.1L3 18.5zM11.3 12.4H21V21l-9.7-1.4z"/></svg><h3 style="margin:0">ClipFox for Windows</h3></div>
+      <dl><dt>Requires</dt><dd>Windows 10 (1809+) or Windows 11</dd><dt>CPU</dt><dd>x64 (Intel/AMD) or ARM64</dd><dt>File</dt><dd><code id="win-file">ClipFox-…-win-x64-setup.exe</code></dd></dl>
+      <div class="cta"><a class="btn btn-solid" id="dl-win" href="https://github.com/NazmulGit/ClipFox/releases/latest">Download installer (x64)</a>
+      <a class="btn" style="border-color:var(--line)" id="dl-win-arm" href="https://github.com/NazmulGit/ClipFox/releases/latest">ARM64</a></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="alt" id="shortcuts"><div class="wrap">
+  <div class="eyebrow">Keyboard first</div>
+  <h2>The shortcuts you'll use every day.</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Action</th><th>Mac</th><th>Windows</th></tr></thead>
+    <tbody>
+      <tr><td>Open clipboard history</td><td><kbd>⌃</kbd> <kbd>`</kbd></td><td><kbd>Ctrl</kbd> <kbd>`</kbd></td></tr>
+      <tr><td>Paste / paste as plain text</td><td><kbd>Return</kbd> / <kbd>⇧</kbd> <kbd>Return</kbd></td><td><kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd></td></tr>
+      <tr><td>Paste position 1–10</td><td><kbd>⌘</kbd> <kbd>1</kbd>…<kbd>0</kbd></td><td><kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>0</kbd></td></tr>
+      <tr><td>Screenshot an area</td><td><kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>4</kbd></td><td><kbd>PrtScn</kbd></td></tr>
+      <tr><td>Screenshot a window / full screen</td><td><kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>5</kbd> / <kbd>3</kbd></td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>5</kbd> / <kbd>3</kbd></td></tr>
+      <tr><td>Upload &amp; copy link (in screenshot)</td><td><kbd>⌘</kbd> <kbd>D</kbd></td><td><kbd>Ctrl</kbd> <kbd>D</kbd></td></tr>
+      <tr><td>New sticky note</td><td><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd></td><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd></td></tr>
+      <tr><td>Lock selected notes</td><td><kbd>⌘</kbd> <kbd>L</kbd></td><td><kbd>Ctrl</kbd> <kbd>L</kbd></td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section id="privacy"><div class="wrap">
+  <div class="eyebrow">Private by design</div>
+  <h2>Your clipboard is personal. We treat it that way.</h2>
+  <div class="grid g3">
+    <div class="card"><h3>Local first</h3><p>History lives in a database on your computer that only your user account can read. No account, no telemetry, no server.</p></div>
+    <div class="card"><h3>Passwords skipped</h3><p>Copies that password managers mark as private are never stored, on Mac or Windows.</p></div>
+    <div class="card"><h3>Encrypted when shared</h3><p>Sync and LAN sharing are off by default. When you turn them on they are end-to-end encrypted, and locked notes are never shared.</p></div>
+  </div>
+</div></section>
+
+<section class="alt" id="faq"><div class="wrap">
+  <div class="eyebrow">FAQ</div>
+  <h2>Questions, answered.</h2>
+  <details><summary>Mac says the app "can't be opened" or is from an unidentified developer</summary>
+    <p>ClipFox is open source and not notarized by Apple. Right-click the app and choose <b>Open</b>, or go to System Settings → Privacy &amp; Security → <b>Open Anyway</b>. You can also run <code>xattr -dr com.apple.quarantine /Applications/ClipFox.app</code>.</p></details>
+  <details><summary>Windows shows "Windows protected your PC"</summary>
+    <p>The installer isn't code-signed yet, so SmartScreen warns you. Click <b>More info → Run anyway</b>. Checksums for every download are published with each release.</p></details>
+  <details><summary>Why does ClipFox ask for Accessibility and Screen Recording on Mac?</summary>
+    <p>Accessibility lets it type ⌘V into the app you were using. Screen Recording is needed to take screenshots. Without them it still copies clips to your clipboard for you to paste. macOS may ask again after each update.</p></details>
+  <details><summary>PrintScreen opens the Snipping Tool on Windows</summary>
+    <p>Windows 11 uses PrintScreen for the Snipping Tool by default. Turn off <i>Settings → Accessibility → Keyboard → Use the Print screen key to open screen capture</i>. Until then ClipFox uses <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>4</kbd>.</p></details>
+  <details><summary>Where do uploaded screenshots go?</summary>
+    <p>Only to the provider you choose. The free default is Catbox, which needs no account; you can also use Litterbox (links that expire), Imgur or your own server. ClipFox shows a one-time notice before the first upload. Anyone with a link can view that image.</p></details>
+  <details><summary>How does Mac ↔ PC sync work?</summary>
+    <p>Choose the same cloud folder (Google Drive, OneDrive, Dropbox or iCloud Drive) and the same passphrase in both apps. ClipFox writes an encrypted file there and merges the other device's file. The cloud provider only ever sees encrypted data.</p></details>
+  <details><summary>Is it really free?</summary>
+    <p>Yes. ClipFox is free and open source under the GPL-3.0 license. Bug reports and ideas are welcome on <a href="https://github.com/NazmulGit/ClipFox/issues">GitHub Issues</a>.</p></details>
+</div></section>
+
+<footer><div class="wrap">
+  <a class="brand" href="#"><img src="assets/icon-256.png" alt="" style="width:24px;height:24px;border-radius:6px">ClipFox</a>
+  <span>Clipboard &amp; Screenshot for Mac and Windows</span>
+  <span class="sp"><a href="https://github.com/NazmulGit/ClipFox">GitHub</a> · <a href="https://github.com/NazmulGit/ClipFox/releases">Releases</a> · <a href="https://github.com/NazmulGit/ClipFox/blob/main/SECURITY.md">Security</a> · GPL-3.0</span>
+</div></footer>
+
+<script>
+// Resolve the latest release's exact download links (falls back to the Releases page if the API is unavailable).
+(function () {
+  var isWin = /Windows/i.test(navigator.userAgent), isMac = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+  var isArm = /ARM64|aarch64/i.test(navigator.userAgent);
+  var main = document.getElementById('dl-main'), mainLabel = document.getElementById('dl-main-label'), alt = document.getElementById('dl-alt');
+  if (isWin) { mainLabel.textContent = 'Download for Windows'; alt.textContent = 'Download for Mac'; }
+  else if (isMac) { mainLabel.textContent = 'Download for Mac'; alt.textContent = 'Download for Windows'; }
+  fetch('https://api.github.com/repos/NazmulGit/ClipFox/releases/latest', { headers: { 'Accept': 'application/vnd.github+json' } })
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+    .then(function (rel) {
+      var find = function (re) { var a = (rel.assets || []).find(function (x) { return re.test(x.name); }); return a ? a : null; };
+      var mac = find(/universal\.dmg$/), win = find(/win-x64-setup\.exe$/), arm = find(/win-arm64-setup\.exe$/);
+      if (rel.tag_name) document.getElementById('ver').textContent = rel.tag_name;
+      if (mac) { document.getElementById('dl-mac').href = mac.browser_download_url; document.getElementById('mac-file').textContent = mac.name; }
+      if (win) { document.getElementById('dl-win').href = win.browser_download_url; document.getElementById('win-file').textContent = win.name; }
+      if (arm) { document.getElementById('dl-win-arm').href = arm.browser_download_url; }
+      var winUrl = isArm && arm ? arm.browser_download_url : (win && win.browser_download_url);
+      if (isWin && winUrl) { main.href = winUrl; if (mac) alt.href = mac.browser_download_url; }
+      else if (isMac && mac) { main.href = mac.browser_download_url; if (win) alt.href = win.browser_download_url; }
+    })
+    .catch(function () { /* keep links to the Releases page */ });
+})();
+</script>
+</body>
+</html>

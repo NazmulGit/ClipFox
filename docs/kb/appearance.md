@@ -52,4 +52,4 @@ The async split position never un-hides a groups sidebar the user turned off.
 ## Offscreen proofs
 `ClipFox --render-ui-proofs <dir>` (`UI/UIProofRenderer.swift`) renders the popup (light, dark, unlocked, Nord),
 desktop notes and the Appearance tab with synthetic data in an in-memory store and a temporary defaults suite, using
-`cacheDisplay` on views that are never ordered front. `docs/assets/ui-v12.png` is its composite.
+`cacheDisplay` on views that are never ordered front. `docs/assets/ui-overview.png` is its composite.
