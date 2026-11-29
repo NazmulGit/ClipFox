@@ -122,7 +122,7 @@ enum UIProofRenderer {
         _ = add(store, "brew install --cask clipfox\nswift build -c release", app: "com.apple.Terminal", minutesAgo: 60 * 30)
         _ = add(store, "#0A84FF", app: "com.figma.Desktop", minutesAgo: 60 * 26)
         _ = add(store, "", png: sampleImage(), app: "com.apple.Preview", minutesAgo: 60 * 5)
-        let pasted = add(store, "https://github.com/sabrogden/Ditto", app: "com.apple.Safari", minutesAgo: 95)
+        let pasted = add(store, "https://github.com/NazmulGit/ClipFox", app: "com.apple.Safari", minutesAgo: 95)
         if var p = try? store.clip(id: pasted) { p.lastPasteDate = Date(); try? store.update(p) }
         _ = add(store, rich.string, rtf: rtf, app: "com.apple.iWork.Pages", minutesAgo: 42)
         let secret = add(store, "Wi-Fi: Studio-5G  password: correct horse battery staple", app: "com.apple.Notes", minutesAgo: 20)

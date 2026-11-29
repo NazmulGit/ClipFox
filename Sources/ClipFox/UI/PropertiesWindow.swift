@@ -169,7 +169,7 @@ final class PropertiesModel: ObservableObject {
                 try state.store.update(c)
             }
         } catch { self.error = error.localizedDescription; return }
-        NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil)
+        NotificationCenter.default.post(name: .hotkeysChanged, object: nil)
         state.clipsChanged()
         close()
     }

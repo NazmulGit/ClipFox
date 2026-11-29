@@ -106,14 +106,14 @@ final class SQLiteDatabase {
 
     /// Runs `body` inside a SAVEPOINT (nests safely). Rolls back on throw.
     func transaction<T>(_ body: () throws -> T) throws -> T {
-        try exec("SAVEPOINT ditto_tx")
+        try exec("SAVEPOINT clipfox_tx")
         do {
             let result = try body()
-            try exec("RELEASE ditto_tx")
+            try exec("RELEASE clipfox_tx")
             return result
         } catch {
-            try? exec("ROLLBACK TO ditto_tx")
-            try? exec("RELEASE ditto_tx")
+            try? exec("ROLLBACK TO clipfox_tx")
+            try? exec("RELEASE clipfox_tx")
             throw error
         }
     }

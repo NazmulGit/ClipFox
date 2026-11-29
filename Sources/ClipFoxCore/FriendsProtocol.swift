@@ -3,24 +3,25 @@
 // Secure LAN clip-sharing ("Friends") wire protocol for ClipFox. Pure logic: Foundation, CryptoKit and
 // CommonCrypto only. The app layer owns sockets and drives this API with bytes.
 //
-// COMPATIBILITY: the "DittoMac…" strings below (salt, HMAC/HKDF labels) date from the app's former name. They are
-// protocol constants and must never change, or ClipFox could no longer talk to DittoMac 1.x / other ClipFox peers.
+// VERSION: protocol 3 (ClipFox 2.0.1). Peers speaking any other version are rejected (`unsupportedVersion`); every
+// Mac sharing clips must run a version that speaks protocol 3. Nothing about the protocol is stored, so there is no
+// upgrade path to maintain.
 //
-// DESIGN (see docs/kb/friends-protocol.md and docs/kb/security-review-port.md)
+// DESIGN (see docs/kb/friends-protocol.md and docs/kb/security-review-2.0.md)
 //
-//  Long-term key  : PBKDF2-HMAC-SHA256(passphrase NFC/UTF-8, salt "DittoMac-Friends-v1", 600_000 iterations).
+//  Long-term key  : PBKDF2-HMAC-SHA256(passphrase NFC/UTF-8, salt "ClipFox-Friends-v3", 600_000 iterations).
 //                   Iterations and salt are LOCAL constants and are never read from the wire.
 //  Ephemeral key  : every FriendsSession generates a fresh Curve25519 (X25519) key-agreement key in init.
 //                   It is never persisted or reused, and is discarded once the session keys are derived.
-//  Hello (unframed, self-delimiting; protocol version 2, version 1 is rejected):
-//                   "DMF1" | version u8 (=2) | nonce[32] | ephPub[32] | nameLen u8 (<=64) | name (UTF-8) | mac[32]
-//                   mac = HMAC-SHA256(longTermKey, "DittoMac v2 hello" | roleByte | nonce | ephPub | nameLen | name);
+//  Hello (unframed, self-delimiting; protocol version 3, versions 1 and 2 are rejected):
+//                   "DMF1" | version u8 (=3) | nonce[32] | ephPub[32] | nameLen u8 (<=64) | name (UTF-8) | mac[32]
+//                   mac = HMAC-SHA256(longTermKey, "ClipFox v3 hello" | roleByte | nonce | ephPub | nameLen | name);
 //                   role: client=1, server=2. Use `FriendsHello.totalLength(prefix:)` to learn the Hello length
 //                   (at most `FriendsProtocol.maxHelloBytes`).
 //  Session keys   : dh  = X25519(ownEphemeral, peerEphemeral)  (all-zero / invalid points rejected)
-//                   psk = HMAC-SHA256(longTermKey, "DittoMac v2 psk")
+//                   psk = HMAC-SHA256(longTermKey, "ClipFox v3 psk")
 //                   HKDF-SHA256(ikm: dh | psk, salt: clientNonce | serverNonce | clientPub | serverPub,
-//                   info: "DittoMac v2 c2s" / "DittoMac v2 s2c") -> one 32-byte key per direction.
+//                   info: "ClipFox v3 c2s" / "ClipFox v3 s2c") -> one 32-byte key per direction.
 //                   Forward secrecy: recording a session and later learning the passphrase does not reveal the
 //                   session keys (the ephemeral private keys are gone). Hello MACs still allow an offline
 //                   passphrase guess by anyone who sees a Hello; a PAKE would be needed to remove that.
@@ -71,6 +72,8 @@ public enum FriendsError: Error, Equatable {
 
 public enum FriendsProtocol {
     public static let port: UInt16 = 23443
+    /// Bonjour service type advertised by the listener (must match NSBonjourServices in Info.plist).
+    public static let bonjourServiceType = "_clipfox._tcp"
     public static let maxFrameBytes = 16 * 1024 * 1024
     public static let maxClipDataBytes = maxFrameBytes - 64 * 1024
     public static let maxDescriptionBytes = 4096
@@ -82,13 +85,13 @@ public enum FriendsProtocol {
     public static let kdfIterations = 600_000
 
     static let magic: [UInt8] = Array("DMF1".utf8)
-    static let version: UInt8 = 2
+    static let version: UInt8 = 3
     static let nonceBytes = 32
     static let publicKeyBytes = 32
     static let macBytes = 32
     /// Largest possible Hello on the wire (maximal device name).
     public static let maxHelloBytes = FriendsHello.nameLengthOffset + 1 + maxDeviceNameBytes + macBytes
-    static let appSalt = Data("DittoMac-Friends-v1".utf8)
+    static let appSalt = Data("ClipFox-Friends-v3".utf8)
     /// 12-byte nonce + 16-byte tag + at least 1 plaintext byte.
     static let minSealedBytes = 12 + 16 + 1
 
@@ -186,7 +189,7 @@ public struct FriendsHello: Equatable {
     static let nameLengthOffset = publicKeyOffset + FriendsProtocol.publicKeyBytes
 
     static func macInput(role: FriendsRole, nonce: Data, ephemeralPublicKey: Data, name: Data) -> Data {
-        var d = Data("DittoMac v2 hello".utf8)
+        var d = Data("ClipFox v3 hello".utf8)
         d.append(role.rawValue)
         d.append(nonce)
         d.append(ephemeralPublicKey)
@@ -419,7 +422,7 @@ public final class FriendsSession {
         var ikm = shared.withUnsafeBytes { Data($0) }
         defer { ikm.resetBytes(in: 0 ..< ikm.count) }
         guard ikm.contains(where: { $0 != 0 }) else { throw FriendsError.invalidPublicKey }
-        ikm.append(Data(HMAC<SHA256>.authenticationCode(for: Data("DittoMac v2 psk".utf8), using: longTermKey)))
+        ikm.append(Data(HMAC<SHA256>.authenticationCode(for: Data("ClipFox v3 psk".utf8), using: longTermKey)))
 
         let isClient = role == .client
         var salt = isClient ? ownNonce + hello.nonce : hello.nonce + ownNonce
@@ -429,7 +432,7 @@ public final class FriendsSession {
         func derive(_ info: String) -> SymmetricKey {
             HKDF<SHA256>.deriveKey(inputKeyMaterial: ikmKey, salt: salt, info: Data(info.utf8), outputByteCount: 32)
         }
-        let c2s = derive("DittoMac v2 c2s"), s2c = derive("DittoMac v2 s2c")
+        let c2s = derive("ClipFox v3 c2s"), s2c = derive("ClipFox v3 s2c")
         sendKey = isClient ? c2s : s2c
         recvKey = isClient ? s2c : c2s
         ephemeralKey = nil   // forward secrecy: the private half never outlives the handshake

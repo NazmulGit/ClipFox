@@ -181,7 +181,7 @@ public sealed class SyncEngine
     [
         ClipTypes.FileUrl, "NSFilenamesPboardType", "com.apple.pasteboard.promised-file-url",
         "com.apple.pasteboard.promised-file-content-type", "com.apple.NSFilePromiseItemMetaData",
-        "com.apple.pasteboard.promised-suggested-file-name", ClipTypes.InternalMarker, ClipTypes.LegacyInternalMarker,
+        "com.apple.pasteboard.promised-suggested-file-name", ClipTypes.InternalMarker,
     ];
 
     internal static bool Includes(string type, int size, SyncOptions o)
@@ -225,8 +225,8 @@ public sealed class SyncEngine
 
     internal static string StickyFlags(Clip c)
     {
-        var v = c.ParentId == Ditto.TopLevelParent ? c.StickyClipOrder : c.StickyClipGroupOrder;
-        if (v == Ditto.StickySentinel) return "-";
+        var v = c.ParentId == ClipConstants.TopLevelParent ? c.StickyClipOrder : c.StickyClipGroupOrder;
+        if (v == ClipConstants.StickySentinel) return "-";
         return v > 0 ? "T" : "L";
     }
 
@@ -308,8 +308,8 @@ public sealed class SyncEngine
             long Resolve(string uid, int depth = 0)
             {
                 if (resolved.TryGetValue(uid, out var r)) return r;
-                if (depth > SyncLimits.MaxGroupDepth || !groupsByUid.TryGetValue(uid, out var g)) return Ditto.TopLevelParent;
-                var parent = g.ParentUid is { } pu ? Resolve(pu, depth + 1) : Ditto.TopLevelParent;
+                if (depth > SyncLimits.MaxGroupDepth || !groupsByUid.TryGetValue(uid, out var g)) return ClipConstants.TopLevelParent;
+                var parent = g.ParentUid is { } pu ? Resolve(pu, depth + 1) : ClipConstants.TopLevelParent;
                 long id;
                 if (localGroups.FirstOrDefault(x => x.ParentId == parent && x.Text == g.Name) is { } existing) id = existing.Id;
                 else
@@ -335,7 +335,7 @@ public sealed class SyncEngine
                 if (maxNewClips is { } cap && newCount >= cap) { summary.Limited++; continue; }
                 var formats = sc.Formats.Where(f => !FileReferenceTypes.Contains(f.Type)).Select(f => new ClipFormat(f.Type, f.Data)).ToList();
                 if (formats.Count == 0) continue;
-                var parent = sc.GroupUid is { } gu ? Resolve(gu) : Ditto.TopLevelParent;
+                var parent = sc.GroupUid is { } gu ? Resolve(gu) : ClipConstants.TopLevelParent;
                 var opts = new AddOptions { AllowDuplicates = true, AllowBackToBackDuplicates = true, MakeTopSticky = sc.StickyTop, MakeLastSticky = sc.StickyLast };
                 var result = Store.AddClip(formats, sc.Description, "", parent, opts);
                 if (result.Kind != AddResultKind.Inserted || Store.Clip(result.Id) is not { } clip) continue;
@@ -358,7 +358,7 @@ public sealed class SyncEngine
                     else clip.ClipOrder = upper - 1;
                 }
                 order.Insert(p, (sc.Date, clip.ClipOrder));
-                if (parent == Ditto.TopLevelParent) clip.ClipGroupOrder = clip.ClipOrder;
+                if (parent == ClipConstants.TopLevelParent) clip.ClipGroupOrder = clip.ClipOrder;
                 Store.Update(clip);
                 _st.Index[sc.ContentHash] = id;
                 _st.Imported[Key(id)] = new SyncImportedEntry { Hash = sc.ContentHash, Crc = clip.Crc };
@@ -386,8 +386,8 @@ public sealed class SyncEngine
         }
     }
 
-    /// One sync pass on the cloud folder the user picked (contract API): resolves the sync sub-folder ("DittoMac Sync"
-    /// if it exists, else "ClipFox Sync", created when missing), pulls (merges) changed remote files, pushes this
+    /// One sync pass on the cloud folder the user picked (contract API): resolves the sync sub-folder ("ClipFox Sync",
+    /// created when missing; see SyncFolder.Open for the legacy-name rename), pulls (merges) changed remote files, pushes this
     /// device's snapshot, writes the optional daily backup. Never throws; problems are reported in the result.
     public SyncResult SyncNow(string folder, string passphrase) => SyncNow(folder, passphrase, DateTimeOffset.UtcNow);
 

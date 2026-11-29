@@ -1,10 +1,10 @@
-# Rich formats and paste formats (1.1)
+# Rich formats and paste formats
 
 How ClipFox keeps a copy's full formatting (headings, styles, images) and converts clips into other formats.
 
 ## What is captured
 
-`ClipboardMonitor` always reads the core set, as in 1.0, filtered by Preferences › Types (`enabledTypes`):
+`ClipboardMonitor` always reads the core set, filtered by Preferences › Types (`enabledTypes`):
 
 | Stored type | Source |
 |---|---|
@@ -30,7 +30,7 @@ Rules:
 - **Per-format cap 64 MiB** (`ClipboardMonitor.maxRichFormatBytes`): only that format is skipped and the others are
   kept.
 - **Total cap**: `maxClipSizeBytes` (Preferences › Advanced) still applies. If the clip is over it, full-formatting
-  extras are dropped largest first. If it is still over, the clip is rejected, as in 1.0.
+  extras are dropped largest first. If it is still over, the clip is rejected.
 - A type that is also in `enabledTypes` is stored only once.
 - Copy Rules: *replace text* drops every rich-text format (RTF, RTFD, HTML, web archive) because those no longer
   match the rewritten text. *Strip to plain text* keeps the plain text only.
@@ -38,7 +38,7 @@ Rules:
   `public.utf8-plain-text`. Sources are RTFD-only copies and HTML-only web content. The text is used for the
   description and for full-text search. RTF/RTFD are parsed by AppKit. HTML and web archives go through ClipFoxCore's
   `HTMLToMarkdown.plainText`, in pure Swift. Inputs over 16 MiB are not parsed.
-- Friends sync still sends only its allow-listed core types. Rich extras stay on this Mac.
+- Friends sharing sends only its allow-listed core types. Rich extras stay on this Mac.
 
 ## Paste formats (`ClipFoxCore.PasteFormat`)
 
@@ -54,10 +54,10 @@ Rules:
   clip shortcuts. It uses `Settings.defaultPasteFormat` (default `original`). If the paste target matches
   `Settings.plainTextApps` (`;`-separated wildcards on bundle id or app name, matched with `CopyRuleEngine.wildcardMatch`),
   it uses plain text instead. ⇧Return is always plain text and ⌥⇧Return is always Markdown.
-- **Multi-clip paste**: `original` and `plainText` work as in 1.0 (joined text, or files for file-only selections).
+- **Multi-clip paste**: `original` and `plainText` join the clips' text (or merge the files for file-only selections).
   `markdown` and `htmlSource` join each clip's converted text with the multi-paste separator, honouring reverse
   order. `richText` joins the attributed strings into one RTF. *Save multi-paste* stores what was written.
-- Text transforms (Special Paste) still work on the plain text, as before.
+- Text transforms (Special Paste) work on the plain text.
 
 ## HTML → Markdown (`Sources/ClipFoxCore/HTMLToMarkdown.swift`)
 

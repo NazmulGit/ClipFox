@@ -1,4 +1,4 @@
-// Theme.swift — maps ClipFoxCore ThemeData (upstream Ditto theme keys, "#RRGGBB") to NSColor.
+// Theme.swift — maps ClipFoxCore ThemeData (theme colour keys, "#RRGGBB") to NSColor.
 // The "System" theme has no colours: every lookup returns the native fallback colour.
 
 import AppKit

@@ -1,23 +1,16 @@
 # ClipFox for Windows: architecture and contracts
 
-ClipFox for Windows is the Windows edition of ClipFox (macOS). Same brand, same data model, **same sync format**
-(`.dmsync`), so the Mac and Windows apps can share history through a cloud folder.
+ClipFox for Windows is the Windows edition of ClipFox. It shares the Mac app's data model and **sync format**
+(`.dmsync`), so the Mac and Windows apps share history through a cloud folder.
 
 - `src/ClipFox.Core` (net10.0, cross-platform, unit-tested on macOS and Windows): storage, search, transforms,
-  paste formats, vault crypto, sync engine, Windows-Ditto import, upload engine, share links, beautify layout.
+  paste formats, vault crypto, sync engine, history import, DIB → PNG decoding, upload engine, share links, beautify layout.
 - `src/ClipFox.App` (net10.0-windows10.0.19041.0, WPF + WinForms NotifyIcon, PerMonitorV2 DPI): tray app, clipboard
   listener, global hotkeys, Quick Paste popup, paste, settings, vault UI, sync UI, sticky notes, screenshots.
 - `tests/ClipFox.Core.Tests` (xUnit).
 - Build anywhere: `dotnet build windows/ClipFox.slnx` (EnableWindowsTargeting). Run/verify on Windows (CI: windows-latest).
 
-## Ownership (parallel agents; never edit another owner's files)
-| Owner | Paths |
-|---|---|
-| Core agent | `src/ClipFox.Core/**` except `Upload/`, `Share/`, `Beautify/`; `tests/**` except `*Upload*`, `*Share*`, `*Beautify*` tests; `.github/workflows/windows.yml`; `installer/**`; `scripts/**` under windows/ |
-| App agent | `src/ClipFox.App/**` except `Screenshot/**`; `src/ClipFox.App/Services/AppServices.cs` (replaces stub) |
-| Screenshot agent | `src/ClipFox.App/Screenshot/**`; `src/ClipFox.Core/Upload/**`, `Share/**`, `Beautify/**` and their tests |
-
-## Core API (Core agent implements exactly; others code against it)
+## Core API
 Namespace `ClipFox.Core`. Mirrors the macOS `ClipStore` (see ../docs/ARCHITECTURE.md and ../docs/kb/data-model.md).
 
 ```csharp
@@ -30,11 +23,11 @@ public sealed class Clip {
     public long Id; public DateTimeOffset Date; public string Text = ""; public int Shortcut; public bool GlobalShortcut;
     public bool DontAutoDelete; public int Crc; public bool IsGroup; public long ParentId = -1; public string QuickPasteText = "";
     public double ClipOrder, ClipGroupOrder; public DateTimeOffset LastPasteDate;
-    public double StickyClipOrder = Ditto.StickySentinel, StickyClipGroupOrder = Ditto.StickySentinel;
+    public double StickyClipOrder = ClipConstants.StickySentinel, StickyClipGroupOrder = ClipConstants.StickySentinel;
     public string SourceApp = ""; public bool IsLocked;
     public bool IsSticky { get; } public bool WasPasted { get; }
 }
-public static class Ditto { public const double StickySentinel = -2147483647; public const long TopLevelParent = -1; }
+public static class ClipConstants { public const double StickySentinel = -2147483647; public const long TopLevelParent = -1; }
 public sealed class ClipFilter { public long? ParentId; public bool ShowAllClipsInMainList = true; public bool ShowGroupsInMainList;
     public SearchQuery? Search; public int Limit = 500; public int Offset; }
 public enum AddResultKind { Inserted, DuplicateBumped, Rejected }
@@ -68,7 +61,7 @@ public enum TextTransform { PlainText, UpperCase, LowerCase, Capitalize, Sentenc
 public static class TextTransforms { public static string Title(TextTransform t); public static string Apply(TextTransform t, string s); }
 public static class MultiPaste { public static string Join(IEnumerable<string> parts, string separator, bool reverse); } // "[LF]" "[CR]" "[TAB]"
 public enum PasteFormat { Original, PlainText, RichText, Markdown, HtmlSource }
-public static class HtmlToMarkdown { public static string Convert(string html); }   // port of macOS HTMLToMarkdown
+public static class HtmlToMarkdown { public static string Convert(string html); }   // same output as the macOS converter
 public static class CfHtml { public static string Wrap(string htmlFragment); public static string? ExtractFragment(string cfHtml); } // Windows "HTML Format"
 
 public sealed class AppSettings {                        // JSON at %APPDATA%\ClipFox\settings.json (Load/Save; unknown keys preserved)
@@ -86,20 +79,42 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, int VirtualKey) 
 
 public static class VaultCrypto { public static byte[] NewKey(); public static byte[] Seal(byte[] data, byte[] key, byte[] aad);
     public static byte[] Open(byte[] sealedData, byte[] key, byte[] aad); public static byte[] Pbkdf2(string password, byte[] salt, int iterations = 600_000);
-    public static byte[] Wrap(byte[] dataKey, byte[] kek); public static byte[] Unwrap(byte[] wrapped, byte[] kek); }
+    public static byte[] Wrap(byte[] dataKey, byte[] kek); public static byte[] Unwrap(byte[] wrapped, byte[] kek);  // AAD "ClipFox vault wrap v1"
+    public static Unlocked UnlockWithPassword(WrappedKey w, string password); } // Unlocked(Key, Upgraded): keys wrapped before the rename come back re-wrapped
 
 // Byte-compatible with macOS SyncEngine (.dmsync: "DMSYNC1" | ver | iterations | salt | nonce | AES-GCM(raw-DEFLATE(JSON)), header as AAD)
 public sealed class SyncEngine { public SyncEngine(ClipStore store, SyncOptions options);
     public SyncResult SyncNow(string folder, string passphrase);            // write own device file, merge others (additive, tombstones)
     public static SyncSnapshot Decode(byte[] file, string passphrase); public static byte[] Encode(SyncSnapshot s, string passphrase); }
 public static class CloudFolders { public static IReadOnlyList<(string Name, string Path)> Detect(); } // Google Drive, OneDrive, Dropbox, iCloud Drive, Box
-public static class WindowsDittoImport { public static (int Imported, int Skipped) Import(string dittoDbPath, ClipStore into); } // %APPDATA%\Ditto\Ditto.db
+public sealed class SyncFolder {                          // the "ClipFox Sync" sub-folder of the chosen cloud folder
+    public const string DirectoryName = "ClipFox Sync";
+    public static string SyncDirectory(string baseFolder);   // pure path resolution
+    public static SyncFolder Open(string baseFolder, bool create = true); } // renames a pre-rename sync folder once (see LegacyNames)
+
+// Import of another clipboard manager's SQLite history (Main/Data tables, Windows clipboard format names). Read-only,
+// hardened (query_only, trusted_schema off, fixed SELECTs, size caps).
+public static class HistoryImport {
+    public static string DefaultPath { get; }                 // LegacyNames.ImportDatabaseDefaultPath
+    public static (int Imported, int Skipped) Import(string sourceDbPath, ClipStore into);
+    public static ImportSummary ImportDetailed(string sourceDbPath, ClipStore into, int maxFormatBytes = MaxImportFormatBytes); }
+
+// Packed DIB (CF_DIB / CF_DIBV5) → PNG in managed code: V5 headers, BI_BITFIELDS, top-down rows, 32-bpp alpha, paletted, BI_PNG.
+public static class DibCodec { public static byte[]? ToPng(byte[] dib); public static byte[] EncodePng(int width, int height, byte[] rgba); }
+
+// The only place that spells names from before the rename and the import source's names (data contracts; read-only).
+// Nothing new is written under these names; upgrade code recognises them once (sync folder rename, vault key re-wrap,
+// sticky-note marker rewrite, app-settings flag), and the history import uses the last two.
+public static class LegacyNames { /* SyncFolderName, VaultWrapAad, VaultVerifierLabel, NoteSourceApp,
+                                     ImportOfferedSettingKey, ImportFromLabel, ImportDatabaseDefaultPath */ }
+public static class StickyNoteMarker { public const string SourceApp = "io.github.clipfox.note"; } // same as macOS
 ```
 
-## App contracts (stubs exist; owners replace bodies, keep signatures)
-- `ClipFox.App.Services.AppServices` (App agent): `Store`, `Settings`, `Hotkeys` (`bool Register(string name, Hotkey key, Action handler)`,
+## App contracts
+- `ClipFox.App.Services.AppServices`: `Store`, `Settings`, `Hotkeys` (`bool Register(string name, Hotkey key, Action handler)`,
   `void Unregister(string name)`), `Paste` (`PasteImage(byte[] png)`, `CopyImage(byte[] png)` — puts PNG + DIB on the clipboard tagged as ClipFox's own write),
   `ShowMessage(string text)`, `ShowSettings(string? tab)`, `AddScreenshotToHistory(byte[] png, int width, int height)`.
-- `ClipFox.App.Screenshot.ScreenshotService` (Screenshot agent): `static void Initialize()`, `CaptureArea()`, `CaptureWindow()`,
+- `ClipFox.App.Screenshot.ScreenshotService`: `static void Initialize()`, `CaptureArea()`, `CaptureWindow()`,
   `CaptureFullScreen()`, `RegisterHotkeys()`; `ClipFox.App.Screenshot.ScreenshotSettingsPage : UserControl` (embedded as the "Screenshots" settings tab).
-- Self-test: `ClipFox.exe --self-test` (App agent) exercises store/clipboard/hotkey/screen-capture APIs headlessly and exits 0/1 (used by CI).
+- Self-test: `ClipFox.exe --self-test [--report <file>]` exercises the store, clipboard, hotkey and screen-capture APIs and
+  the real clipboard-capture path end to end, then exits 0/1 (used by CI; see APP.md).

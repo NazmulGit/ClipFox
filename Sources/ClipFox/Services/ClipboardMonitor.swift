@@ -27,7 +27,7 @@ final class ClipboardMonitor: ClipboardMonitoring {
         "Apple URL pasteboard type", "CorePasteboardFlavorType 0x75726C20", "public.url", "public.url-name",
         "com.apple.pasteboard.promised-file-url", "com.apple.pasteboard.promised-file-content-type",
         "com.apple.NSFilePromiseItemMetaData", "com.apple.webarchive", "Apple Web Archive pasteboard type",
-        ClipUTI.internalMarker, ClipUTI.legacyInternalMarker,
+        ClipUTI.internalMarker,
     ]
 
     /// Full-formatting set (Settings.keepFullFormatting): pasteboard type read → type stored. Kept byte for byte.
@@ -55,7 +55,7 @@ final class ClipboardMonitor: ClipboardMonitoring {
             state.settings.connectedToClipboard = newValue
             // Don't capture what was copied while disconnected.
             lastChangeCount = NSPasteboard.general.changeCount
-            NotificationCenter.default.post(name: .dittoConnectionChanged, object: nil)
+            NotificationCenter.default.post(name: .connectionChanged, object: nil)
         }
     }
 
@@ -255,12 +255,12 @@ final class ClipboardMonitor: ClipboardMonitoring {
                                                formats: formats, maxChars: settings.descTextSize)
 
         // Destination group.
-        var parentID = Ditto.topLevelParent
+        var parentID = ClipConstants.topLevelParent
         if let cg = captureGroup {
             captureGroup = nil
             if cg.until > Date() { parentID = cg.id }
         }
-        if parentID == Ditto.topLevelParent, let name = outcome.groupName {
+        if parentID == ClipConstants.topLevelParent, let name = outcome.groupName {
             parentID = groupID(named: name)
         }
 
@@ -300,11 +300,11 @@ final class ClipboardMonitor: ClipboardMonitoring {
 
     private func groupID(named name: String) -> Int64 {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return Ditto.topLevelParent }
+        guard !trimmed.isEmpty else { return ClipConstants.topLevelParent }
         if let g = (try? state.store.groups())?.first(where: { $0.text.caseInsensitiveCompare(trimmed) == .orderedSame }) {
             return g.id
         }
-        return (try? state.store.createGroup(name: trimmed, parentID: Ditto.topLevelParent)) ?? Ditto.topLevelParent
+        return (try? state.store.createGroup(name: trimmed, parentID: ClipConstants.topLevelParent)) ?? ClipConstants.topLevelParent
     }
 
     private func playSound() {

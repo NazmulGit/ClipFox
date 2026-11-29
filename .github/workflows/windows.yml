@@ -35,7 +35,7 @@ jobs:
 
       - name: Version
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '2.0.0' }
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '2.0.1' }
           "CLIPFOX_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Version: $v"
 
@@ -47,14 +47,6 @@ jobs:
 
       - name: Test
         run: dotnet test windows/ClipFox.slnx -c Release --no-build --logger "trx;LogFileName=core-tests.trx" --results-directory windows/TestResults
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-windows
-          path: windows/TestResults
-          if-no-files-found: ignore
 
       - name: Publish (win-x64, win-arm64)
         run: |
@@ -69,14 +61,25 @@ jobs:
           }
           Get-ChildItem windows/dist -Recurse | Format-Table FullName, Length
 
-      - name: Self-test (x64)
+      - name: Self-test (x64, includes end-to-end clipboard capture)
         run: |
           $exe = Resolve-Path windows/dist/win-x64/ClipFox.exe
-          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -NoNewWindow
+          New-Item -ItemType Directory -Force windows/TestResults | Out-Null
+          $report = Join-Path (Resolve-Path windows/TestResults) 'selftest-report.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test', '--report', "`"$report`"" -PassThru -NoNewWindow
           $null = $p.Handle   # keep the handle so ExitCode is available after exit
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'ClipFox.exe --self-test timed out' }
+          if (Test-Path $report) { Get-Content $report }
           Write-Host "ClipFox.exe --self-test exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "ClipFox.exe --self-test failed with exit code $($p.ExitCode)" }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: windows/TestResults
+          if-no-files-found: ignore
 
       - name: Install Inno Setup (if needed)
         run: |
@@ -125,12 +128,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = $env:CLIPFOX_VERSION
+          # Create the release if no other job has yet (assets are attached either way).
+          gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --title "ClipFox $v" --generate-notes --verify-tag
+            if ($LASTEXITCODE -ne 0) { gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" *> $null }
+            if ($LASTEXITCODE -ne 0) { throw "could not create the release for $env:GITHUB_REF_NAME" }
+          }
           Push-Location windows/dist
           gh release upload "$env:GITHUB_REF_NAME" `
             "ClipFox-$v-win-x64-setup.exe" "ClipFox-$v-win-arm64-setup.exe" `
             "ClipFox-$v-win-x64-portable.zip" "ClipFox-$v-win-arm64-portable.zip" `
             "SHA256SUMS-windows.txt" --clobber --repo "$env:GITHUB_REPOSITORY"
-          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed (does the release for $env:GITHUB_REF_NAME exist?)" }
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed for $env:GITHUB_REF_NAME" }
           Pop-Location
 
   macos:

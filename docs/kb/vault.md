@@ -20,14 +20,15 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
 | `Sources/ClipFox/Services/VaultService.swift` | `VaultServicing`: Keychain, LocalAuthentication, password unlock, back-off, auto-lock, reset |
 | `Sources/ClipFox/UI/VaultPrompts.swift` | NSAlert sheets: choose method, new password (twice, strength hint), password entry, reset |
 | `Sources/ClipFox/UI/PreferencesSecurity.swift` | Security tab |
-| `Tests/ClipFoxCoreTests/VaultTests.swift` | 18 tests (crypto, store, every delete path, migration, export/import, concurrency) |
+| `Tests/ClipFoxCoreTests/VaultTests.swift` | crypto, store, every delete path, schema migration, export/import, concurrency |
+| `Tests/ClipFoxCoreTests/LegacyUpgradeTests.swift` | Keychain service upgrade (in-memory backend), re-wrap of keys with older labels |
 
 ## Keys and methods
 
 - **Data key (DK).** 32 random bytes, created once at setup. Every locked blob is sealed under it. Changing the
   method or the password only re-wraps the DK; nothing is re-encrypted.
 - **Method `system`** (the default, "Mac password / Touch ID"):
-  - The DK is a generic-password item in the login Keychain (service `io.github.dittomac.vault`, account
+  - The DK is a generic-password item in the login Keychain (service `io.github.clipfox.vault`, account
     `dataKey`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronizable).
   - Unlocking runs `LAContext.evaluatePolicy(.deviceOwnerAuthentication)`, which shows Touch ID or the Mac login
     password in the macOS prompt. ClipFox never sees the password.
@@ -37,10 +38,8 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
   - Only a `Vault.WrappedKey` is stored, as JSON in the Keychain under account `wrappedKey`. It holds:
     - `salt`: 16 random bytes
     - `iterations`: 600 000 by default, clamped to 100 000…2 000 000 on every use
-    - `wrapped`: AES-GCM(KEK, DK) with AAD `"DittoMac vault wrap v1"`
-    - `verifier`: HMAC-SHA256(KEK, `"DittoMac vault verifier v1"`)
-    - The `DittoMac` labels and the Keychain services `io.github.dittomac` / `io.github.dittomac.vault` are legacy identifiers from
-      the app's former name. They are kept unchanged in ClipFox: changing them would make existing locked notes unreadable.
+    - `wrapped`: AES-GCM(KEK, DK) with AAD `"ClipFox vault wrap v1"`
+    - `verifier`: HMAC-SHA256(KEK, `"ClipFox vault verifier v1"`)
   - KEK = PBKDF2-HMAC-SHA256(NFC(password), salt, iterations). The plaintext DK is never stored, so locked notes
     can't be decrypted without the password.
   - Passwords must have at least 8 characters, and the setup sheet shows a strength hint.
@@ -53,7 +52,7 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
   - on `NSWorkspace.willSleepNotification`, on `sessionDidResignActive` (fast user switching), and on the
     distributed notification `com.apple.screenIsLocked`, when "Lock on sleep" is on.
   - on quit, and by `lockNow()`.
-  Each of these posts `.dittoVaultChanged` and `.dittoClipsChanged`.
+  Each of these posts `.vaultChanged` and `.clipsChanged`.
 - **Changing the method or password** always asks again (Touch ID / Mac password, or the current ClipFox password), even
   while unlocked.
 - **When the vault locks**, open editors of locked notes close (or hide unsaved text until the next unlock), Properties /
@@ -65,6 +64,19 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
 - **Settings recovery.** If `vaultConfigured` is false but vault Keychain items or locked rows exist, VaultService
   marks the vault as set up again. Otherwise a new key would be created and the old notes would become unreadable.
   `Settings.resetToDefaults()` doesn't touch the vault keys.
+
+## Upgrading from earlier versions (2.0.1)
+
+- **Keychain service.** Vault items live under `io.github.clipfox.vault` (accounts `dataKey`, `wrappedKey`). Reads go
+  through `UpgradingKeychain` (ClipFoxCore, on top of the injectable `KeychainBackend` protocol): when an item is
+  missing under the current service, the item stored by earlier versions is read, written to the current service,
+  read back to verify, and from then on only the current service is used. The old item is never deleted; writing or
+  deleting an item (Reset Vault, switching method) also stops the fallback, so a removed key cannot come back. Tests
+  use an in-memory backend and never touch the real Keychain.
+- **Wrap labels.** A `WrappedKey` written by earlier versions uses older AAD / verifier labels. `Vault` tries the
+  current labels first and then the older ones (from `LegacyNames`), so such keys still unlock. After a successful
+  unlock the DK is immediately re-wrapped with the current labels — same salt, same iterations, same KEK, a fresh
+  nonce — and stored. The DK does not change, so no locked row is re-encrypted.
 
 ## Database (schema v2, `PRAGMA user_version = 2`)
 
@@ -124,7 +136,7 @@ ALTER TABLE Data ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;   -- ooData = 
 **Protected:**
 
 - **Accidental deletion** by any UI or maintenance path, including history limits and cleanup.
-- **The database file, its WAL, ClipFox backups, Time Machine copies made after locking, `.clipfox`/`.dittoclips` exports
+- **The database file, its WAL, ClipFox backups, Time Machine copies made after locking, `.clipfox` exports
   and sync folders.** Locked content is ciphertext and is never exported or synced. With the `system` method the
   key stays in the login Keychain on this Mac (`ThisDeviceOnly`).
 - **Password method:** someone who has the database **and** the Keychain item still needs the password. Guessing
@@ -160,7 +172,7 @@ Extras on `VaultService` (use `state.vault as? VaultService`):
 - `func noteActivity()`: call when a locked note is viewed, pasted or edited.
 - `func deleteLockedClips(clipIDs:confirm:completion:)`: authenticates, confirms, then calls `store.deleteLocked`.
 - `func resetVault(completion:)`
-- `Notification.Name.dittoVaultChanged`
+- `Notification.Name.vaultChanged`
 
 Store (ClipFoxCore):
 
@@ -178,4 +190,4 @@ Suggestions for other packages:
 
 ## Keychain read failures (bug-fix pass)
 `VaultKeychain.read(account:)` returns `.found`, `.notFound` or `.failed(status)`. Only a definitive *not found* (or an undecodable key) shows "The vault key is missing" with the Reset Vault guidance. Any other failure (access denied after an ad-hoc re-sign, cancelled prompt, locked Keychain) shows "Keychain denied access — choose Always Allow and retry" and never mentions Reset. Vault key reads happen only on an explicit unlock / lock / verify action, never during rendering.
-Windows showing a locked note's text close or blank on `.dittoVaultChanged` when the vault locks: editor, properties, compare, QR (WindowRouter), the Preview window (`PreviewWindowController.closeIfLockedNote`), and desktop sticky notes (blank text view + cleared undo stack). A desktop note whose edit is waiting for the vault asks "Unlock to save your changes?" (Unlock & Save / Discard / Cancel) on close. A new note saved with "Lock this note" that could not be locked says so ("The note was saved but not locked") and the toggle shows off.
+Windows showing a locked note's text close or blank on `.vaultChanged` when the vault locks: editor, properties, compare, QR (WindowRouter), the Preview window (`PreviewWindowController.closeIfLockedNote`), and desktop sticky notes (blank text view + cleared undo stack). A desktop note whose edit is waiting for the vault asks "Unlock to save your changes?" (Unlock & Save / Discard / Cancel) on close. A new note saved with "Lock this note" that could not be locked says so ("The note was saved but not locked") and the toggle shows off.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cross-platform .dmsync compatibility check (macOS only: needs swiftc).
 #
-# Compiles the macOS SyncEngine (and the ClipFoxCore files it depends on) together with
+# Compiles the macOS core module (Sources/ClipFoxCore, which contains SyncEngine) together with
 # windows/scripts/sync-compat/main.swift, then:
 #   1. decodes the C#-produced fixture tests/ClipFox.Core.Tests/Fixtures/win-snapshot.dmsync with the Swift codec and
 #      compares it with win-snapshot.json (exit 1 on any difference);
@@ -15,20 +15,18 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 fixtures="$repo/windows/tests/ClipFox.Core.Tests/Fixtures"
 
-core=""
-for d in "$repo/Sources/ClipFoxCore" "$repo/Sources/DittoCore"; do
-  if [[ -f "$d/SyncEngine.swift" ]]; then core="$d"; break; fi
-done
-[[ -n "$core" ]] || { echo "error: macOS core sources (Sources/ClipFoxCore or Sources/DittoCore) not found" >&2; exit 1; }
+core="$repo/Sources/ClipFoxCore"
+[[ -f "$core/SyncEngine.swift" ]] || { echo "error: macOS core sources ($core) not found" >&2; exit 1; }
 command -v swiftc >/dev/null || { echo "error: swiftc not found (run this on macOS with Xcode or the Command Line Tools)" >&2; exit 1; }
 
 build="${TMPDIR:-/tmp}/cf-sync-compat-$$"
 mkdir -p "$build"
 trap 'rm -rf "$build"' EXIT
 
-# The sync engine and everything it (transitively) needs: models, CRC, search, SQLite wrapper, vault, store.
+# The whole macOS core module (no UI frameworks): the sync engine plus everything it transitively needs. Compiling the
+# entire folder keeps the check working when the Swift side moves code between files.
 sources=()
-for f in Models CRC32 SearchQuery SQLite Vault ClipStore SyncEngine; do sources+=("$core/$f.swift"); done
+while IFS= read -r f; do sources+=("$f"); done < <(find "$core" -maxdepth 1 -name '*.swift' | LC_ALL=C sort)
 echo "Compiling harness against $core …"
 swiftc -O -module-name ClipFoxCompat -o "$build/harness" "${sources[@]}" "$here/sync-compat/main.swift" -lsqlite3
 

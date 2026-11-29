@@ -181,9 +181,10 @@ public enum NoteColor: String, Sendable, CaseIterable, Codable {
 }
 
 /// Source-app marker stored on clips created with "New Sticky Note" (plaintext metadata, like any source app).
-/// The value dates from when the app was called DittoMac; it is stored in existing databases, so it stays unchanged.
+/// Rows written by earlier versions with the previous marker are rewritten when the database is opened
+/// (`ClipStore.upgradeLegacyNoteMarkers`).
 public enum StickyNoteMarker {
-    public static let sourceApp = "io.github.dittomac.note"
+    public static let sourceApp = "io.github.clipfox.note"
 }
 
 // MARK: - Menu-bar icon
@@ -209,12 +210,12 @@ public enum MenuBarIcon {
 // MARK: - Custom theme files
 
 /// A theme file (import / export / "Save as custom theme"). JSON:
-/// `{ "format": "dittomac-theme", "version": 1, "name": "…", "colors": { "MainWindowBG": "#RRGGBB", … } }`
-/// The format id is a file-format identifier from the DittoMac days and is kept so theme files stay interchangeable
-/// with DittoMac 1.x; "clipfox-theme" is accepted too when importing.
+/// `{ "format": "clipfox-theme", "version": 1, "name": "…", "colors": { "MainWindowBG": "#RRGGBB", … } }`
+/// Only "clipfox-theme" is accepted. Theme files saved by earlier versions in the Themes folder are rewritten at launch
+/// (`LegacyMigration.upgradeThemeFiles`).
 public struct ThemeFile: Codable, Sendable, Equatable {
-    public static let formatID = "dittomac-theme"
-    public static let acceptedFormatIDs: Set<String> = [formatID, "clipfox-theme"]
+    public static let formatID = "clipfox-theme"
+    public static let acceptedFormatIDs: Set<String> = [formatID]
     public static let currentVersion = 1
     public static let maxFileBytes = 64 * 1024
     public static let maxNameLength = 40
@@ -232,7 +233,7 @@ public struct ThemeFile: Codable, Sendable, Equatable {
         self.colors = colors
     }
 
-    /// Every colour key a theme may set (the upstream Ditto keys; see docs/kb/themes.md).
+    /// Every colour key a theme may set (see docs/kb/themes.md).
     public static let allowedKeys: Set<String> = [
         "CaptionLeft", "CaptionRight", "Border", "BorderTopMost", "BorderNotConnected", "CaptionLeftTopMost",
         "CaptionRightTopMost", "CaptionLeftNotConnected", "CaptionRightNotConnected", "CaptionTextColor",

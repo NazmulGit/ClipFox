@@ -28,23 +28,57 @@ internal static class ClipFormats
     public static uint CanIncludeInHistory => _canHistory.Value;
     public static uint CanUploadToCloud => _canCloud.Value;
 
-    /// <summary>Formats whose handle is not an HGLOBAL (GDI objects, metafiles, owner display); never GlobalLock these.</summary>
+    /// <summary>
+    /// Formats whose handle is an HGLOBAL. GDI objects, metafiles, owner display and private / GDI-object ranges are
+    /// not, and must never be GlobalLock'ed. Registered formats ("PNG", "HTML Format", "Rich Text Format", …) are ids
+    /// 0xC000–0xFFFF and are HGLOBALs.
+    /// </summary>
     public static bool IsHGlobalFormat(uint f) =>
         f is not (Native.CF_BITMAP or Native.CF_METAFILEPICT or Native.CF_PALETTE or Native.CF_ENHMETAFILE
             or Native.CF_OWNERDISPLAY or Native.CF_DSPBITMAP or Native.CF_DSPMETAFILEPICT or Native.CF_DSPENHMETAFILE)
         && !(f >= Native.CF_GDIOBJFIRST && f <= Native.CF_GDIOBJLAST)
         && !(f >= Native.CF_PRIVATEFIRST && f <= Native.CF_PRIVATELAST);
+
+    private static readonly string[] StandardNames =
+    [
+        "", "CF_TEXT", "CF_BITMAP", "CF_METAFILEPICT", "CF_SYLK", "CF_DIF", "CF_TIFF", "CF_OEMTEXT", "CF_DIB", "CF_PALETTE",
+        "CF_PENDATA", "CF_RIFF", "CF_WAVE", "CF_UNICODETEXT", "CF_ENHMETAFILE", "CF_HDROP", "CF_LOCALE", "CF_DIBV5",
+    ];
+
+    /// <summary>Human-readable format name for diagnostics ("CF_UNICODETEXT", "PNG", "0x0082").</summary>
+    public static string Name(uint f)
+    {
+        if (f > 0 && f < StandardNames.Length) return StandardNames[f];
+        if (f >= 0xC000)
+        {
+            var sb = new StringBuilder(128);
+            int n = Native.GetClipboardFormatName(f, sb, sb.Capacity);
+            if (n > 0) return sb.ToString(0, n);
+        }
+        return $"0x{f:X4}";
+    }
+
+    /// <summary>Comma-separated names, in clipboard order, capped (diagnostics only; no contents).</summary>
+    public static string Names(IEnumerable<uint> formats, int max = 24)
+    {
+        var list = formats.ToList();
+        var names = list.Take(max).Select(Name);
+        return string.Join(", ", names) + (list.Count > max ? $", … (+{list.Count - max})" : "");
+    }
 }
 
 /// <summary>What was read from the clipboard (raw, before conversion). Built while the clipboard is open.</summary>
 internal sealed class ClipboardSnapshot
 {
     public HashSet<uint> Formats { get; } = new();
+    /// <summary>Formats in the order the clipboard listed them (for diagnostics).</summary>
+    public List<uint> FormatOrder { get; } = new();
     public string? Text;
     public byte[]? Rtf;
     public byte[]? HtmlCf;          // raw "HTML Format" bytes (UTF-8, CF_HTML header)
     public byte[]? Png;
-    public byte[]? Dib;             // CF_DIBV5 if present, else CF_DIB
+    public byte[]? Dib;             // CF_DIBV5 if present, else CF_DIB, else CF_BITMAP converted with GetDIBits
+    public string? ImageSource;     // which format the image came from (diagnostics)
     public List<string>? Files;
     public IntPtr Owner;
     public string? IgnoreReason;    // set when the content must not be recorded
@@ -87,6 +121,9 @@ internal static class ClipboardIO
     /// <summary>
     /// Reads the formats ClipFox records. Ignore markers are evaluated first, so password-manager data is never
     /// copied into our memory. Returns null when the clipboard couldn't be opened.
+    /// Skipped, like Windows clipboard history: ClipFox's own writes, ExcludeClipboardContentFromMonitorProcessing,
+    /// Clipboard Viewer Ignore and CanIncludeInClipboardHistory = 0. "CanUploadToCloudClipboard = 0" only opts out of
+    /// cloud sync (Snipping Tool and many apps set it), so such copies are recorded.
     /// </summary>
     public static ClipboardSnapshot? Read(IntPtr hwnd, long maxTotalBytes, bool readRich, bool stopAtIgnoreMarkers = true)
     {
@@ -97,7 +134,8 @@ internal static class ClipboardIO
             snap.Owner = Native.GetClipboardOwner();
             uint f = 0;
             int guard = 0;
-            while ((f = Native.EnumClipboardFormats(f)) != 0 && guard++ < 4096) snap.Formats.Add(f);
+            while ((f = Native.EnumClipboardFormats(f)) != 0 && guard++ < 4096)
+                if (snap.Formats.Add(f)) snap.FormatOrder.Add(f);
 
             snap.HasMarker = snap.Formats.Contains(ClipFormats.Marker);
             if (snap.HasMarker) snap.IgnoreReason = "own write";
@@ -105,8 +143,6 @@ internal static class ClipboardIO
             else if (snap.Formats.Contains(ClipFormats.ViewerIgnore)) snap.IgnoreReason = "Clipboard Viewer Ignore";
             else if (snap.Formats.Contains(ClipFormats.CanIncludeInHistory) && ReadDword(ClipFormats.CanIncludeInHistory) == 0)
                 snap.IgnoreReason = "CanIncludeInClipboardHistory=0";
-            else if (snap.Formats.Contains(ClipFormats.CanUploadToCloud) && ReadDword(ClipFormats.CanUploadToCloud) == 0)
-                snap.IgnoreReason = "CanUploadToCloudClipboard=0";
             // The monitor never copies ignored content into memory; explicit user actions (text-only paste) may.
             if (snap.IgnoreReason is not null && stopAtIgnoreMarkers) return snap;
 
@@ -115,16 +151,34 @@ internal static class ClipboardIO
             if (snap.Formats.Contains(Native.CF_HDROP)) snap.Files = ReadFileDrop();
             if (snap.Formats.Contains(Native.CF_UNICODETEXT))
             {
-                var b = ReadBytes(Native.CF_UNICODETEXT, cap, snap);
+                var b = ReadBytes(Native.CF_UNICODETEXT, cap, snap, retry: true);
                 if (b is not null) snap.Text = DecodeUtf16(b);
             }
             if (readRich && snap.Formats.Contains(ClipFormats.Rtf)) snap.Rtf = TrimNulls(ReadBytes(ClipFormats.Rtf, cap, snap));
             if (readRich && snap.Formats.Contains(ClipFormats.Html)) snap.HtmlCf = TrimNulls(ReadBytes(ClipFormats.Html, cap, snap));
-            if (snap.Formats.Contains(ClipFormats.Png)) snap.Png = ReadBytes(ClipFormats.Png, cap, snap);
+            if (snap.Formats.Contains(ClipFormats.Png))
+            {
+                snap.Png = ReadBytes(ClipFormats.Png, cap, snap, retry: true);
+                if (snap.Png is not null) snap.ImageSource = "PNG";
+            }
             if (snap.Png is null)
             {
-                if (snap.Formats.Contains(Native.CF_DIBV5)) snap.Dib = ReadBytes(Native.CF_DIBV5, cap, snap);
-                if (snap.Dib is null && snap.Formats.Contains(Native.CF_DIB)) snap.Dib = ReadBytes(Native.CF_DIB, cap, snap);
+                if (snap.Formats.Contains(Native.CF_DIBV5))
+                {
+                    snap.Dib = ReadBytes(Native.CF_DIBV5, cap, snap, retry: true);
+                    if (snap.Dib is not null) snap.ImageSource = "CF_DIBV5";
+                }
+                if (snap.Dib is null && snap.Formats.Contains(Native.CF_DIB))
+                {
+                    snap.Dib = ReadBytes(Native.CF_DIB, cap, snap, retry: true);
+                    if (snap.Dib is not null) snap.ImageSource = "CF_DIB";
+                }
+                // Last resort: a GDI bitmap only (some screenshot tools), converted to a 32-bpp top-down DIB.
+                if (snap.Dib is null && snap.Formats.Contains(Native.CF_BITMAP))
+                {
+                    snap.Dib = ReadBitmapAsDib(cap, snap);
+                    if (snap.Dib is not null) snap.ImageSource = "CF_BITMAP";
+                }
             }
             return snap;
         }
@@ -140,10 +194,23 @@ internal static class ClipboardIO
         return b is { Length: >= 4 } ? BitConverter.ToUInt32(b, 0) : null;
     }
 
-    private static byte[]? ReadBytes(uint format, long cap, ClipboardSnapshot? snap)
+    /// <summary>GetClipboardData; a delayed-rendered format can come back null while its owner is still rendering, so
+    /// <paramref name="retry"/> tries once more after 100 ms.</summary>
+    private static IntPtr GetData(uint format, bool retry)
+    {
+        var h = Native.GetClipboardData(format);
+        if (h == IntPtr.Zero && retry)
+        {
+            Thread.Sleep(100);
+            h = Native.GetClipboardData(format);
+        }
+        return h;
+    }
+
+    private static byte[]? ReadBytes(uint format, long cap, ClipboardSnapshot? snap, bool retry = false)
     {
         if (!ClipFormats.IsHGlobalFormat(format)) return null;
-        var h = Native.GetClipboardData(format);
+        var h = GetData(format, retry);
         if (h == IntPtr.Zero) return null;
         long size = (long)(ulong)Native.GlobalSize(h);
         if (size <= 0) return null;
@@ -162,6 +229,45 @@ internal static class ClipboardIO
             return data;
         }
         finally { Native.GlobalUnlock(h); }
+    }
+
+    /// <summary>CF_BITMAP (an HBITMAP owned by the clipboard) → packed 32-bpp top-down BI_RGB DIB via GetDIBits.</summary>
+    internal static byte[]? ReadBitmapAsDib(long cap, ClipboardSnapshot snap)
+    {
+        var hbmp = GetData(Native.CF_BITMAP, retry: true);
+        if (hbmp == IntPtr.Zero) return null;
+        if (Native.GetObject(hbmp, Marshal.SizeOf<Native.BITMAP>(), out var bm) == 0) return null;
+        int w = bm.bmWidth, h = Math.Abs(bm.bmHeight);
+        if (w <= 0 || h <= 0 || w > ClipFox.Core.DibCodec.MaxDimension || h > ClipFox.Core.DibCodec.MaxDimension
+            || (long)w * h > ClipFox.Core.DibCodec.MaxPixels) return null;
+        long bytes = 40 + (long)w * h * 4;
+        if (bytes > cap) { snap.SkippedOversize = true; return null; }
+        var bmi = new byte[40 + 256 * 4];
+        var dib = new byte[bytes];
+        WriteInfoHeader(bmi, w, h);
+        var bits = new byte[(long)w * h * 4];
+        var screen = Native.GetDC(IntPtr.Zero);
+        if (screen == IntPtr.Zero) return null;
+        try
+        {
+            if (Native.GetDIBits(screen, hbmp, 0, (uint)h, bits, bmi, Native.DIB_RGB_COLORS) != h) return null;
+        }
+        finally { Native.ReleaseDC(IntPtr.Zero, screen); }
+        WriteInfoHeader(dib, w, h);
+        Buffer.BlockCopy(bits, 0, dib, 40, bits.Length);
+        snap.TotalBytes += bytes;
+        return dib;
+    }
+
+    private static void WriteInfoHeader(byte[] b, int w, int h)
+    {
+        BitConverter.GetBytes(40u).CopyTo(b, 0);
+        BitConverter.GetBytes(w).CopyTo(b, 4);
+        BitConverter.GetBytes(-h).CopyTo(b, 8);       // negative = top-down
+        BitConverter.GetBytes((ushort)1).CopyTo(b, 12);
+        BitConverter.GetBytes((ushort)32).CopyTo(b, 14);
+        BitConverter.GetBytes(0u).CopyTo(b, 16);       // BI_RGB
+        BitConverter.GetBytes((uint)(w * h * 4)).CopyTo(b, 20);
     }
 
     private static List<string>? ReadFileDrop()
@@ -252,7 +358,7 @@ internal static class ClipboardIO
         finally { Native.CloseClipboard(); }
     }
 
-    private static IntPtr ToHGlobal(byte[] data)
+    internal static IntPtr ToHGlobal(byte[] data)
     {
         var h = Native.GlobalAlloc(Native.GMEM_MOVEABLE | Native.GMEM_ZEROINIT, (UIntPtr)Math.Max(1, data.Length));
         if (h == IntPtr.Zero) return IntPtr.Zero;
@@ -263,7 +369,7 @@ internal static class ClipboardIO
         return h;
     }
 
-    private static byte[] Utf16Z(string s)
+    internal static byte[] Utf16Z(string s)
     {
         var b = new byte[(s.Length + 1) * 2];
         Encoding.Unicode.GetBytes(s, 0, s.Length, b, 0);

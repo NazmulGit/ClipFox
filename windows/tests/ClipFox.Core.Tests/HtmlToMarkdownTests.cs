@@ -173,11 +173,11 @@ public class HtmlToMarkdownTests
     public void RealisticWebCopy()
     {
         var html = "<meta charset='utf-8'><h2 style=\"font-family: Georgia\">Getting started</h2>\n" +
-                   "<p style=\"margin: 0\">Install with <code>brew install ditto</code>, then read\n" +
+                   "<p style=\"margin: 0\">Install with <code>brew install clipfox</code>, then read\n" +
                    "<a href=\"https://example.com/docs\" target=\"_blank\">the docs</a>.</p>\n" +
                    "<h3>Features</h3><ul><li><strong>Fast</strong> search</li><li>Rich <em>formatting</em></li></ul>\n" +
                    "<img src=\"https://example.com/shot.png\" alt=\"Screenshot\">";
-        var expected = "## Getting started\n\nInstall with `brew install ditto`, then read [the docs](https://example.com/docs).\n\n" +
+        var expected = "## Getting started\n\nInstall with `brew install clipfox`, then read [the docs](https://example.com/docs).\n\n" +
                        "### Features\n\n- **Fast** search\n- Rich *formatting*\n\n![Screenshot](https://example.com/shot.png)";
         Assert.Equal(expected, Md(html));
     }

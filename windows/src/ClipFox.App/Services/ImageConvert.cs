@@ -108,10 +108,12 @@ internal static class ImageConvert
 
     /// <summary>
     /// Converts a packed DIB (CF_DIB / CF_DIBV5 contents: BITMAPINFOHEADER-family header + optional masks/palette +
-    /// bits) to PNG by prefixing a BITMAPFILEHEADER and letting WIC decode it. Sizes and offsets are validated first.
+    /// bits) to PNG. The managed decoder (ClipFox.Core.DibCodec: V5 headers, BI_BITFIELDS, top-down rows, 32-bpp alpha,
+    /// paletted) handles almost everything; RLE-compressed DIBs fall back to WIC behind a BITMAPFILEHEADER.
     /// </summary>
     public static byte[]? DibToPng(byte[] dib)
     {
+        if (ClipFox.Core.DibCodec.ToPng(dib) is { } managed) return managed;
         try
         {
             if (dib.Length < 40) return null;

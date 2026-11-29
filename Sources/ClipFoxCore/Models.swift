@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Ditto {
+public enum ClipConstants {
     /// Value of `stickyClipOrder` / `stickyClipGroupOrder` meaning "not sticky".
     public static let stickySentinel: Double = -2147483647
     /// `lParentID` of a clip / group that lives at top level.
@@ -31,10 +31,8 @@ public enum ClipUTI {
 
     /// Marker type ClipFox adds to its own pasteboard writes so they are not captured again.
     public static let internalMarker = "org.clipfox.internal"
-    /// The marker written by DittoMac (ClipFox's former name). Still recognised as internal when reading.
-    public static let legacyInternalMarker = "org.dittomac.internal"
-    /// True for either internal marker; such types are never stored, exported or synced.
-    public static func isInternalMarker(_ type: String) -> Bool { type == internalMarker || type == legacyInternalMarker }
+    /// True for the internal marker; such types are never stored, exported or synced.
+    public static func isInternalMarker(_ type: String) -> Bool { type == internalMarker }
 
     /// The full-formatting set captured independently of `Settings.enabledTypes`.
     public static let fullFormattingTypes: [String] = [webArchive, flatRTFD, rtfd, jpeg, gif, pdf, url, urlName, heic]
@@ -146,9 +144,9 @@ public struct Clip: Sendable, Equatable, Identifiable {
 
     public init(id: Int64 = 0, date: Date = Date(), text: String = "", shortcut: Int = 0,
                 globalShortcut: Bool = false, dontAutoDelete: Bool = false, crc: Int32 = 0,
-                isGroup: Bool = false, parentID: Int64 = Ditto.topLevelParent, quickPasteText: String = "",
+                isGroup: Bool = false, parentID: Int64 = ClipConstants.topLevelParent, quickPasteText: String = "",
                 clipOrder: Double = 0, clipGroupOrder: Double = 0, lastPasteDate: Date? = nil,
-                stickyClipOrder: Double = Ditto.stickySentinel, stickyClipGroupOrder: Double = Ditto.stickySentinel,
+                stickyClipOrder: Double = ClipConstants.stickySentinel, stickyClipGroupOrder: Double = ClipConstants.stickySentinel,
                 moveToGroupShortcut: Int = 0, globalMoveToGroupShortcut: Bool = false, sourceApp: String = "",
                 isLocked: Bool = false) {
         self.id = id
@@ -174,7 +172,7 @@ public struct Clip: Sendable, Equatable, Identifiable {
 
     /// True when either sticky column holds a real value.
     public var isSticky: Bool {
-        stickyClipOrder != Ditto.stickySentinel || stickyClipGroupOrder != Ditto.stickySentinel
+        stickyClipOrder != ClipConstants.stickySentinel || stickyClipGroupOrder != ClipConstants.stickySentinel
     }
 
     /// Upstream rule: pasted at least once after capture.

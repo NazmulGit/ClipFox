@@ -1,4 +1,5 @@
-// Import of a Windows Ditto database (Ditto.db). Port of ImportExport.importWindowsDitto (macOS).
+// History import from another clipboard manager's SQLite database (Main / Data tables, Windows clipboard format names;
+// see LegacyNames for its default location). Same rules as the macOS importer.
 // The source is attacker-controlled: opened read-only and hardened, only real tables are read, fixed SELECTs only,
 // sizes capped. Text (CF_UNICODETEXT, else CF_TEXT), "Rich Text Format", "HTML Format" and "PNG" are converted to the
 // shared format types; everything else is skipped. Groups are recreated (reused when one with the same name exists).
@@ -16,32 +17,31 @@ public sealed class ImportSummary
     public int Skipped;
 }
 
-public static class WindowsDittoImport
+public static class HistoryImport
 {
     /// Formats larger than this are skipped (bounded memory per clip).
     public const int MaxImportFormatBytes = 64 * 1024 * 1024;
     internal const int MaxImportTextChars = 100_000;
 
-    /// %APPDATA%\Ditto\Ditto.db
-    public static string DefaultPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ditto", "Ditto.db");
+    /// Where the importable database lives by default (LegacyNames.ImportDatabaseDefaultPath).
+    public static string DefaultPath => LegacyNames.ImportDatabaseDefaultPath;
 
     /// Contract API: (clips imported, clips not imported — no usable formats or already present).
-    public static (int Imported, int Skipped) Import(string dittoDbPath, ClipStore into)
+    public static (int Imported, int Skipped) Import(string sourceDbPath, ClipStore into)
     {
-        var s = ImportDetailed(dittoDbPath, into);
+        var s = ImportDetailed(sourceDbPath, into);
         return (s.ClipsImported, s.Skipped + s.Duplicates);
     }
 
-    public static ImportSummary ImportDetailed(string dittoDbPath, ClipStore into, int maxFormatBytes = MaxImportFormatBytes)
+    public static ImportSummary ImportDetailed(string sourceDbPath, ClipStore into, int maxFormatBytes = MaxImportFormatBytes)
     {
-        using var src = OpenUntrusted(dittoDbPath);
+        using var src = OpenUntrusted(sourceDbPath);
         return Ingest(src, into, maxFormatBytes, ConvertWindowsFormats);
     }
 
     internal static SqliteConnection OpenUntrusted(string path)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException("Ditto database not found.", path);
+        if (!File.Exists(path)) throw new FileNotFoundException("Database to import not found.", path);
         var cs = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
         var c = new SqliteConnection(cs);
         c.Open();
@@ -138,13 +138,13 @@ public static class WindowsDittoImport
             var next = new List<SourceRow>();
             foreach (var g in pending)
             {
-                if (!groupIds.Contains(g.ParentId) || g.ParentId == g.Id) Place(g, Ditto.TopLevelParent);
+                if (!groupIds.Contains(g.ParentId) || g.ParentId == g.Id) Place(g, ClipConstants.TopLevelParent);
                 else if (map.TryGetValue(g.ParentId, out var p)) Place(g, p);
                 else next.Add(g);
             }
             if (next.Count == pending.Count)   // cycle in source data: flatten
             {
-                foreach (var g in next) Place(g, Ditto.TopLevelParent);
+                foreach (var g in next) Place(g, ClipConstants.TopLevelParent);
                 next.Clear();
             }
             pending = next;
@@ -165,7 +165,7 @@ public static class WindowsDittoImport
             }
             formats = convert(formats);
             if (formats.Count == 0) { summary.Skipped++; continue; }
-            var parent = map.TryGetValue(row.ParentId, out var mp) ? mp : Ditto.TopLevelParent;
+            var parent = map.TryGetValue(row.ParentId, out var mp) ? mp : ClipConstants.TopLevelParent;
             var description = row.Text;
             if (description.Length == 0)
             {

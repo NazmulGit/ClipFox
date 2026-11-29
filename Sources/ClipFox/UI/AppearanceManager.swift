@@ -6,13 +6,13 @@ import ClipFoxCore
 
 extension Notification.Name {
     /// The menu-bar "new clips" badge should be recomputed (Quick Paste opened, clips captured).
-    static let dittoMenuBarBadgeChanged = Notification.Name("io.github.clipfox.menuBarBadgeChanged")
+    static let menuBarBadgeChanged = Notification.Name("io.github.clipfox.menuBarBadgeChanged")
 }
 
 // MARK: - Live application of appearance settings
 
 enum AppearanceManager {
-    /// Applies NSApp.appearance from Settings.appearanceMode. Called at launch and on `.dittoSettingsChanged`.
+    /// Applies NSApp.appearance from Settings.appearanceMode. Called at launch and on `.settingsChanged`.
     @MainActor static func apply(_ settings: ClipFoxCore.Settings) {
         let target: NSAppearance?
         switch settings.appearanceMode {
@@ -164,8 +164,7 @@ final class AppIconCache {
         guard !id.isEmpty, id.count < 200, !id.hasPrefix("friend:"), !id.contains("/") else { return nil }
         if let i = cache[id] { return i }
         if misses.contains(id) { return nil }
-        if id == StickyNoteMarker.sourceApp || id == Bundle.main.bundleIdentifier || id == "ClipFox"
-            || id == "DittoMac" || id == "io.github.dittomac.DittoMac" {
+        if id == StickyNoteMarker.sourceApp || id == Bundle.main.bundleIdentifier || id == "ClipFox" {
             misses.insert(id)
             return nil
         }

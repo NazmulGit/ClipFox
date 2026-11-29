@@ -212,7 +212,7 @@ internal sealed class ClipEditorWindow : Window
             else
             {
                 var opts = new AddOptions { AllowDuplicates = true, MakeTopSticky = _noteMode && _pin?.IsChecked == true };
-                var r = store.AddClip(formats, description, _noteMode ? ClipRow.NoteSourceApp : "", Ditto.TopLevelParent, opts);
+                var r = store.AddClip(formats, description, _noteMode ? ClipRow.NoteSourceApp : "", ClipConstants.TopLevelParent, opts);
                 if (r.Kind == AddResultKind.Rejected) { AppServices.ShowMessage("The clip couldn't be saved"); return false; }
                 id = r.Id;
             }

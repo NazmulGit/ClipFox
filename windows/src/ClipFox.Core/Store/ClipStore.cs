@@ -79,6 +79,7 @@ public sealed class ClipStore : IDisposable
         _db.Exec("PRAGMA secure_delete = ON");
         if (!_isMemory) _db.Exec("PRAGMA journal_mode = WAL");
         Migrate();
+        UpgradeLegacyNoteMarkers();
         if (!_isMemory)
             foreach (var suffix in new[] { "", "-wal", "-shm" })
                 if (File.Exists(path + suffix)) RestrictToUser(path + suffix, isDirectory: false);
@@ -146,6 +147,13 @@ public sealed class ClipStore : IDisposable
     }
 
     // MARK: schema
+
+    /// Gives sticky notes created before the rename (LegacyNames.NoteSourceApp) the current StickyNoteMarker.SourceApp,
+    /// as the macOS app does. Idempotent: runs on every open and changes nothing once done. Returns the rows changed.
+    public int UpgradeLegacyNoteMarkers()
+    {
+        lock (_lock) return _db.Run("UPDATE Main SET sourceApp = ? WHERE sourceApp = ?", StickyNoteMarker.SourceApp, LegacyNames.NoteSourceApp);
+    }
 
     private void Migrate()
     {
@@ -245,7 +253,7 @@ public sealed class ClipStore : IDisposable
     internal const int MainColumnCount = 20;
     internal const string HistoryOrder = " ORDER BY Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC";
     internal const string GroupOrder = " ORDER BY Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC";
-    /// Upstream auto-delete protection: two binds (sentinel, sentinel).
+    /// Auto-delete protection: two binds (sentinel, sentinel).
     internal const string DeletableWhere =
         "bIsGroup = 0 AND lShortCut = 0 AND lParentID <= 0 AND lDontAutoDelete = 0 " +
         "AND stickyClipOrder = ? AND stickyClipGroupOrder = ? AND isLocked = 0";
@@ -416,14 +424,14 @@ public sealed class ClipStore : IDisposable
         return Mutate(() =>
         {
             var crc = Crc32.ClipCrc(formats);
-            var topLevel = parentId == Ditto.TopLevelParent;
+            var topLevel = parentId == ClipConstants.TopLevelParent;
             if (topLevel)
             {
                 long? dupId = null;
                 if (!o.AllowDuplicates)
                 {
                     dupId = _db.ScalarLong("SELECT lID FROM Main WHERE CRC = ? AND bIsGroup = 0 AND lParentID = ? AND isLocked = 0 " +
-                                           "ORDER BY clipOrder DESC LIMIT 1", (long)crc, Ditto.TopLevelParent);
+                                           "ORDER BY clipOrder DESC LIMIT 1", (long)crc, ClipConstants.TopLevelParent);
                 }
                 else if (!o.AllowBackToBackDuplicates)
                 {
@@ -453,7 +461,7 @@ public sealed class ClipStore : IDisposable
 
     private void ApplyStickyOptions(long id, long parent, AddOptions o)
     {
-        var inGroup = parent != Ditto.TopLevelParent;
+        var inGroup = parent != ClipConstants.TopLevelParent;
         if (o.ReplaceTopSticky)
         {
             ClearTopSticky(id, inGroup, parent);
@@ -468,9 +476,9 @@ public sealed class ClipStore : IDisposable
         if (StickyExtreme(max: true, inGroup, parent, excluding: id) is not { } top) return;
         if (inGroup)
             _db.Run("UPDATE Main SET stickyClipGroupOrder = ? WHERE lParentID = ? AND stickyClipGroupOrder = ? AND lID <> ?",
-                Ditto.StickySentinel, parent, top, id);
+                ClipConstants.StickySentinel, parent, top, id);
         else
-            _db.Run("UPDATE Main SET stickyClipOrder = ? WHERE stickyClipOrder = ? AND lID <> ?", Ditto.StickySentinel, top, id);
+            _db.Run("UPDATE Main SET stickyClipOrder = ? WHERE stickyClipOrder = ? AND lID <> ?", ClipConstants.StickySentinel, top, id);
     }
 
     // MARK: - reading
@@ -494,11 +502,11 @@ public sealed class ClipStore : IDisposable
         else
         {
             var b = f.ShowAllClipsInMainList ? "(Main.bIsGroup = 0)" : "(Main.bIsGroup = 0 AND Main.lParentID = ?)";
-            if (!f.ShowAllClipsInMainList) binds.Add(Ditto.TopLevelParent);
+            if (!f.ShowAllClipsInMainList) binds.Add(ClipConstants.TopLevelParent);
             if (f.ShowGroupsInMainList)
             {
                 b += " OR (Main.bIsGroup = 1 AND Main.lParentID = ?)";
-                binds.Add(Ditto.TopLevelParent);
+                binds.Add(ClipConstants.TopLevelParent);
             }
             sql += " WHERE (" + b + ")";
         }
@@ -653,7 +661,7 @@ public sealed class ClipStore : IDisposable
         foreach (var id in ids)
         {
             if (!includeLocked && RowIsLocked(id)) continue;
-            _db.Run("UPDATE Main SET lParentID = ?, stickyClipGroupOrder = ? WHERE lParentID = ?", Ditto.TopLevelParent, Ditto.StickySentinel, id);
+            _db.Run("UPDATE Main SET lParentID = ?, stickyClipGroupOrder = ? WHERE lParentID = ?", ClipConstants.TopLevelParent, ClipConstants.StickySentinel, id);
             deleted += _db.Run("DELETE FROM Main WHERE lID = ?", id);
         }
         CleanCopyBuffers();
@@ -683,7 +691,7 @@ public sealed class ClipStore : IDisposable
     {
         var cur = id;
         var seen = new HashSet<long>();
-        while (cur != Ditto.TopLevelParent && cur > 0 && seen.Add(cur))
+        while (cur != ClipConstants.TopLevelParent && cur > 0 && seen.Add(cur))
         {
             if (cur == ancestor) return true;
             if (_db.ScalarLong("SELECT lParentID FROM Main WHERE lID = ?", cur) is not { } p) break;
@@ -700,10 +708,10 @@ public sealed class ClipStore : IDisposable
             foreach (var id in list)
             {
                 if (ClipUnlocked(id) is not { } c) continue;
-                if (c.IsGroup && toGroup != Ditto.TopLevelParent && IsAncestor(id, toGroup)) continue;
-                var order = toGroup == Ditto.TopLevelParent ? c.ClipOrder : MaxGroupOrder(toGroup) + 1;
+                if (c.IsGroup && toGroup != ClipConstants.TopLevelParent && IsAncestor(id, toGroup)) continue;
+                var order = toGroup == ClipConstants.TopLevelParent ? c.ClipOrder : MaxGroupOrder(toGroup) + 1;
                 _db.Run("UPDATE Main SET lParentID = ?, clipGroupOrder = ?, stickyClipGroupOrder = ? WHERE lID = ?",
-                    toGroup, order, Ditto.StickySentinel, id);
+                    toGroup, order, ClipConstants.StickySentinel, id);
             }
         });
     }
@@ -721,9 +729,9 @@ public sealed class ClipStore : IDisposable
                 var formats = FormatsUnlocked(id);
                 c.ParentId = toGroup;
                 c.ClipOrder = MaxClipOrder() + 1;
-                c.ClipGroupOrder = toGroup == Ditto.TopLevelParent ? c.ClipOrder : MaxGroupOrder(toGroup) + 1;
-                c.StickyClipOrder = Ditto.StickySentinel;
-                c.StickyClipGroupOrder = Ditto.StickySentinel;
+                c.ClipGroupOrder = toGroup == ClipConstants.TopLevelParent ? c.ClipOrder : MaxGroupOrder(toGroup) + 1;
+                c.StickyClipOrder = ClipConstants.StickySentinel;
+                c.StickyClipGroupOrder = ClipConstants.StickySentinel;
                 c.Shortcut = 0;
                 c.GlobalShortcut = false;
                 var newId = InsertMain(c);
@@ -744,7 +752,7 @@ public sealed class ClipStore : IDisposable
     {
         if (ClipUnlocked(id) is not { } c) return;
         _db.Run("UPDATE Main SET clipOrder = ? WHERE lID = ?", MaxClipOrder() + 1, id);
-        if (c.ParentId != Ditto.TopLevelParent)
+        if (c.ParentId != ClipConstants.TopLevelParent)
             _db.Run("UPDATE Main SET clipGroupOrder = ? WHERE lID = ?", MaxGroupOrder(c.ParentId) + 1, id);
     }
 
@@ -754,7 +762,7 @@ public sealed class ClipStore : IDisposable
     {
         if (ClipUnlocked(id) is not { } c) return;
         _db.Run("UPDATE Main SET clipOrder = ? WHERE lID = ?", MinClipOrder() - 1, id);
-        if (c.ParentId != Ditto.TopLevelParent)
+        if (c.ParentId != ClipConstants.TopLevelParent)
             _db.Run("UPDATE Main SET clipGroupOrder = ? WHERE lID = ?", MinGroupOrder(c.ParentId) - 1, id);
     });
 
@@ -767,13 +775,13 @@ public sealed class ClipStore : IDisposable
     {
         if (inGroup is { } g)
         {
-            if (c.StickyClipGroupOrder != Ditto.StickySentinel)
-                return new("stickyClipGroupOrder", "lParentID = ? AND stickyClipGroupOrder <> ?", [g, Ditto.StickySentinel]);
-            return new("clipGroupOrder", "lParentID = ? AND stickyClipGroupOrder = ?", [g, Ditto.StickySentinel]);
+            if (c.StickyClipGroupOrder != ClipConstants.StickySentinel)
+                return new("stickyClipGroupOrder", "lParentID = ? AND stickyClipGroupOrder <> ?", [g, ClipConstants.StickySentinel]);
+            return new("clipGroupOrder", "lParentID = ? AND stickyClipGroupOrder = ?", [g, ClipConstants.StickySentinel]);
         }
-        if (c.StickyClipOrder != Ditto.StickySentinel)
-            return new("stickyClipOrder", "stickyClipOrder <> ?", [Ditto.StickySentinel]);
-        return new("clipOrder", "bIsGroup = 0 AND stickyClipOrder = ?", [Ditto.StickySentinel]);
+        if (c.StickyClipOrder != ClipConstants.StickySentinel)
+            return new("stickyClipOrder", "stickyClipOrder <> ?", [ClipConstants.StickySentinel]);
+        return new("clipOrder", "bIsGroup = 0 AND stickyClipOrder = ?", [ClipConstants.StickySentinel]);
     }
 
     private static double OrderValue(Clip c, string column) => column switch
@@ -832,8 +840,8 @@ public sealed class ClipStore : IDisposable
         var fn = max ? "SELECT MAX" : "SELECT MIN";
         return inGroup
             ? _db.ScalarDouble(fn + "(stickyClipGroupOrder) FROM Main WHERE lParentID = ? AND stickyClipGroupOrder <> ? AND lID <> ?",
-                parent, Ditto.StickySentinel, excluding)
-            : _db.ScalarDouble(fn + "(stickyClipOrder) FROM Main WHERE stickyClipOrder <> ? AND lID <> ?", Ditto.StickySentinel, excluding);
+                parent, ClipConstants.StickySentinel, excluding)
+            : _db.ScalarDouble(fn + "(stickyClipOrder) FROM Main WHERE stickyClipOrder <> ? AND lID <> ?", ClipConstants.StickySentinel, excluding);
     }
 
     private void MakeStickyUnlocked(long id, bool top, bool inGroup)
@@ -847,7 +855,7 @@ public sealed class ClipStore : IDisposable
     public void MakeTopSticky(long id, bool inGroup) => Mutate(() => MakeStickyUnlocked(id, true, inGroup));
     public void MakeLastSticky(long id, bool inGroup) => Mutate(() => MakeStickyUnlocked(id, false, inGroup));
 
-    /// Upstream "replace top sticky": the current top sticky at this level loses its sticky status and this clip
+    /// "Replace top sticky": the current top sticky at this level loses its sticky status and this clip
     /// becomes the top sticky.
     public void ReplaceTopSticky(long id, bool inGroup) => Mutate(() =>
     {
@@ -858,7 +866,7 @@ public sealed class ClipStore : IDisposable
 
     public void RemoveSticky(long id) => Mutate(() =>
     {
-        _db.Run("UPDATE Main SET stickyClipOrder = ?, stickyClipGroupOrder = ? WHERE lID = ?", Ditto.StickySentinel, Ditto.StickySentinel, id);
+        _db.Run("UPDATE Main SET stickyClipOrder = ?, stickyClipGroupOrder = ? WHERE lID = ?", ClipConstants.StickySentinel, ClipConstants.StickySentinel, id);
     });
 
     // MARK: - retention / maintenance
@@ -874,11 +882,11 @@ public sealed class ClipStore : IDisposable
             var deleted = 0;
             if (maxEntries is > 0)
                 deleted += _db.Run("DELETE FROM Main WHERE lID IN (SELECT lID FROM Main WHERE " + DeletableWhere +
-                                   " ORDER BY clipOrder DESC LIMIT -1 OFFSET ?)", Ditto.StickySentinel, Ditto.StickySentinel, (long)maxEntries.Value);
+                                   " ORDER BY clipOrder DESC LIMIT -1 OFFSET ?)", ClipConstants.StickySentinel, ClipConstants.StickySentinel, (long)maxEntries.Value);
             if (expireDays is > 0)
             {
                 var cutoff = Seconds(now) - (long)expireDays.Value * 86_400;
-                deleted += _db.Run("DELETE FROM Main WHERE " + DeletableWhere + " AND lastPasteDate < ?", Ditto.StickySentinel, Ditto.StickySentinel, cutoff);
+                deleted += _db.Run("DELETE FROM Main WHERE " + DeletableWhere + " AND lastPasteDate < ?", ClipConstants.StickySentinel, ClipConstants.StickySentinel, cutoff);
             }
             if (deleted > 0) CleanCopyBuffers();
             return deleted;
@@ -887,7 +895,7 @@ public sealed class ClipStore : IDisposable
         return n;
     }
 
-    /// Upstream DeleteNonUsedClips: deletes every unprotected clip, then orphan Data rows and empty clips.
+    /// DeleteNonUsedClips: deletes every unprotected clip, then orphan Data rows and empty clips.
     public int DeleteNonUsedClips() => Mutate(() =>
     {
         var n = _db.Run("DELETE FROM Main WHERE bIsGroup = 0 AND lShortCut = 0 AND lParentID <= 0 AND lDontAutoDelete = 0 AND stickyClipOrder = -2147483647 AND stickyClipGroupOrder = -2147483647 AND isLocked = 0");
@@ -901,7 +909,7 @@ public sealed class ClipStore : IDisposable
     public int DeleteAll() => Mutate(() =>
     {
         _db.Run("UPDATE Main SET lParentID = ?, stickyClipGroupOrder = ? WHERE isLocked = 1 AND lParentID <> ?",
-            Ditto.TopLevelParent, Ditto.StickySentinel, Ditto.TopLevelParent);
+            ClipConstants.TopLevelParent, ClipConstants.StickySentinel, ClipConstants.TopLevelParent);
         var n = _db.Run("DELETE FROM Main WHERE isLocked = 0");
         _db.Run("DELETE FROM Data WHERE lParentID NOT IN (SELECT lID FROM Main)");
         CleanCopyBuffers();

@@ -496,7 +496,7 @@ private final class ProgressBox: @unchecked Sendable {
         #expect(s.uploadProvider == nil && d.string(forKey: "uploadProvider") == "off")
         s.uploadProvider = .litterbox; #expect(s.uploadProvider == .litterbox)
         d.set("no-such-provider", forKey: "uploadProvider"); #expect(s.uploadProvider == .catbox)
-        d.set("zeroX0", forKey: "uploadProvider"); #expect(s.uploadProvider == .zeroX0)   // DittoMac value still honoured
+        d.set("zeroX0", forKey: "uploadProvider"); #expect(s.uploadProvider == .zeroX0)   // stored value from earlier versions still honoured
         #expect(s.uploadLitterboxTime == .oneDay)
         s.uploadLitterboxTime = .threeDays; #expect(s.uploadLitterboxTime == .threeDays)
         d.set("5h", forKey: "uploadLitterboxTime"); #expect(s.uploadLitterboxTime == .oneDay)

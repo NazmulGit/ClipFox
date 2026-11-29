@@ -21,8 +21,8 @@ internal static class Paths
     public static string BackupDir => Path.Combine(DataDir, "Backups");
     public static string LogDir => Path.Combine(LocalDir, "logs");
     public static string DragTempDir => Path.Combine(LocalDir, "drag");
-    public static string DittoDatabasePath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ditto", "Ditto.db");
+    /// <summary>Default location of the history database that Settings › General › Import can read.</summary>
+    public static string ImportDatabasePath => ClipFox.Core.LegacyNames.ImportDatabaseDefaultPath;
 
     public static string ExePath => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ClipFox.exe");
 

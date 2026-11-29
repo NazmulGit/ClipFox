@@ -33,15 +33,14 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 ClipFox contributors · GPL-3.0 · Based on Ditto</string>
+	<string>© 2026 ClipFox contributors · GPL-3.0</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>ClipFox sends a paste keystroke to the app you were using.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ClipFox can share clips with your other Macs on the local network when Friends is enabled.</string>
-	<!-- Legacy Bonjour type from DittoMac, kept so Friends peers on DittoMac 1.x and ClipFox find each other. -->
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_dittomac._tcp</string>
+		<string>_clipfox._tcp</string>
 	</array>
 </dict>
 </plist>

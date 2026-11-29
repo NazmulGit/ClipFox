@@ -4,7 +4,7 @@ namespace ClipFox.Core;
 
 /// Parses the Quick Paste search box into a SQL WHERE fragment with `?` placeholders. Port of SearchQuery.swift.
 ///
-/// Wildcard mode (upstream semantics):
+/// Wildcard mode:
 /// - whitespace-separated terms are ANDed; `OR` / `AND` (upper case) change the connector before the next term;
 /// - `NOT term` or `!term` negates a term; `"double quoted phrases"` are one term (`!"…"` works too);
 /// - `*` is a wildcard (→ `%`); user `%`, `_` and `\` are escaped so they match literally;

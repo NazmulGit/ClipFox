@@ -1,4 +1,4 @@
-// QuickPasteKeyboard.swift — keyboard map for the Quick Paste popup (Ditto shortcuts, mac-ified).
+// QuickPasteKeyboard.swift — keyboard map for the Quick Paste popup (ClipFox shortcuts).
 // See "App layer notes" in docs/ARCHITECTURE.md for the full table.
 
 import AppKit

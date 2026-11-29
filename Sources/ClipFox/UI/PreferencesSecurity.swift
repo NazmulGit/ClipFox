@@ -110,7 +110,7 @@ struct SecurityPrefs: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .dittoVaultChanged)) { _ in tick += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .vaultChanged)) { _ in tick += 1 }
         .onReceive(Self.ticker) { _ in if vault?.isUnlocked == true { tick += 1 } }
     }
 

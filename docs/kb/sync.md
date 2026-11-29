@@ -1,4 +1,4 @@
-# Cloud sync and backup (v1.2)
+# Cloud sync and backup
 
 Request: "able to add Google Drive and other to save data and sync". Decision (`docs/PLAN.md`): **folder-based, end-to-end encrypted,
 no OAuth, no provider API, no tokens.** ClipFox writes encrypted files into a folder that the user's cloud app already syncs.
@@ -17,14 +17,15 @@ No provider is special. `CloudFolders.detect()` lists existing folders (nothing 
 account root), `Dropbox*`, `OneDrive*`, `Box*`, `pCloud*` (also iCloud/Proton/Nextcloud/Mega-style names), `~/Library/Mobile Documents/com~apple~CloudDocs`
 (iCloud Drive), `~/Dropbox`, `~/Google Drive`, `~/OneDrive`, `~/Box`. "Choose folder…" accepts any folder. For Google Drive the user installs
 "Google Drive for desktop" and picks "My Drive". Sub-folder rule (`SyncFolder.syncDirectory(inBase:)`, shared with the Windows app):
-if a real (non-symlink) `<folder>/DittoMac Sync` already exists it keeps being used, so Macs still on DittoMac 1.x and ClipFox share one
-folder; otherwise ClipFox creates `<folder>/ClipFox Sync` (0700). Picking either sync folder itself also works. A symlink planted as
-the sync folder is refused (a symlinked `DittoMac Sync` is ignored). Files are 0600 locally.
+ClipFox syncs through `<folder>/ClipFox Sync`, creating it (0700) when needed. If only the sub-folder name used by earlier versions
+exists in the chosen folder, it is renamed to `ClipFox Sync` once; if both exist, `ClipFox Sync` is used and the other is left alone.
+Symlinks are never followed: a symlink planted as the sync folder is refused, and a symlinked old folder is not renamed. Picking the
+`ClipFox Sync` folder itself also works. Files are 0600 locally.
 The cloud app does the upload; ClipFox makes no network connection for sync.
 
 ## `.dmsync` format
-Unchanged since DittoMac 1.2 (extension, `DMSYNC1` magic, KDF and AEAD), so DittoMac 1.x, ClipFox for macOS and ClipFox for Windows can
-read each other's files. Do not change it without a version bump.
+ClipFox for macOS and ClipFox for Windows read and write the same files byte for byte (verified both ways by test fixtures). The
+extension, the `DMSYNC1` magic, the KDF and the AEAD are stable; do not change them without a version bump.
 
 ```
 "DMSYNC1" | version u8 (=1) | PBKDF2 iterations u32 BE | salt[16] | nonce[12] | AES-256-GCM ciphertext | tag[16]
@@ -33,8 +34,8 @@ read each other's files. Do not change it without a version bump.
 * Key = PBKDF2-HMAC-SHA256(NFC passphrase, salt, iterations); default **600 000** iterations. Derived keys are cached per (passphrase, salt, iterations).
   A device reuses one random salt for its pushes in a session (fresh random nonce per file).
 * Read side accepts **100 000 – 2 000 000** iterations only and checks this **before** deriving a key. Ciphertext cap 256 MiB, decompressed cap 256 MiB (streaming, so a bomb stops at the cap).
-* The sync passphrase (≥ 12 characters) lives in the Keychain (service `io.github.dittomac`, account `sync.passphrase`), never in UserDefaults, never logged, never in status or error text.
-  The same passphrase must be used on every Mac.
+* The sync passphrase (≥ 12 characters) lives in the Keychain (service `io.github.clipfox`, account `sync.passphrase`; an item stored by earlier versions is copied there on first read, see `vault.md`), never in UserDefaults, never logged, never in status or error text.
+  The same passphrase must be used on every Mac and PC.
 
 JSON: `deviceID`, `deviceName`, `createdAt`, `groups [{uid, name, parentUID}]`, `clips [{contentHash, date, lastPasteDate, description, quickPasteText,
 neverAutoDelete, stickyTop, stickyLast, groupUID?, formats [{type, base64}]}]`.
@@ -63,12 +64,12 @@ don't fit are skipped), per-format cap 16 MiB, `maxClips` 5000.
   list by date (midpoint ordering), not simply put on top.
 * **Tombstones** (`sync-tombstones.json`): when an indexed clip has disappeared locally (the user deleted it, or retention did), its hash is recorded with the time and
   is not imported again. Tombstones expire after 90 days. If the user copies the same content again, the tombstone is dropped. "Restore / merge from file" ignores tombstones on purpose.
-* **Deletions are not propagated** (v1.2): a clip deleted on Mac A stays in Mac B's snapshot and on Mac B.
+* **Deletions are not propagated**: a clip deleted on Mac A stays in Mac B's snapshot and on Mac B.
 * `maxNewClips` = the history limit (`maxEntries`) caps how many clips one run imports, newest first, so retention does not delete what was just imported.
-* **Cadence:** on launch and whenever sync settings change; 60 s after local clip changes (debounced `.dittoClipsChanged`); every N minutes (default 5, 1–60);
+* **Cadence:** on launch and whenever sync settings change; 60 s after local clip changes (debounced `.clipsChanged`); every N minutes (default 5, 1–60);
   every 30 s a stat-only check of the other files, pulling when one changed; `syncNow()`. The push is skipped when a digest of the would-be snapshot equals the
   last pushed one and the file exists (less cloud churn). One run at a time; extra triggers are coalesced.
-* All hashing, compression, PBKDF2, IO and import work runs on a private serial queue. `.dittoClipsChanged` is posted on the main thread after an import.
+* All hashing, compression, PBKDF2, IO and import work runs on a private serial queue. `.clipsChanged` is posted on the main thread after an import.
 * **Backups** (off by default): `backup-<yyyy-MM-dd>-<device name>.dmsync` in the same folder, at most one per day, the last N (default 7, 1–30) kept for this Mac. Same
   encryption and exclusions. **Restore / merge** takes any `.dmsync` file (backup or another Mac's), asks for a passphrase when the saved one fails (used once, not stored)
   and merges additively.
@@ -94,7 +95,7 @@ A 1000-input fuzz test (random bytes, valid header + random body, truncations, b
 Honest limits: anyone who has the passphrase and the folder can read all synced clips; the passphrase can't be recovered; clipboard history may contain secrets, so choose what to sync
 (`Images`, `Rich`) and lock sensitive notes (never synced). Modification times and sizes leak activity patterns. There is no forward secrecy and no per-file key rotation.
 
-## Limitations (v1.2)
+## Limitations
 * No deletion sync; no edit sync (an edited clip is new content and arrives as a new clip on other Macs).
 * The snapshot is whole-history (newest first within the cap), not incremental. Large histories mean large files; keep the max size modest on slow links.
 * File-URL clips, shortcuts, hot keys, copy buffers and locked clips are not synced.
@@ -106,10 +107,10 @@ Honest limits: anyone who has the passphrase and the folder can read all synced 
 * Passphrase change: set the new passphrase on every Mac; files written with the old one show as "can't decrypt" until that Mac rewrites its file.
 
 ## Integration notes
-* `AppDelegate` already calls `state.sync?.applySettings()` on launch and on `.dittoSettingsChanged`; `applySettings` does nothing unless a sync setting actually changed.
+* `AppDelegate` already calls `state.sync?.applySettings()` on launch and on `.settingsChanged`; `applySettings` does nothing unless a sync setting actually changed.
   What a change means is decided by `SyncConfigSnapshot.change(from:)` (ClipFoxCore/SyncConfigChange.swift): enabling/disabling, folder, passphrase presence, image/rich/backup toggles restart sync (timers + forced full sync);
   the interval only recreates the push timer; the device name, size limit and backup count are read by the next scheduled run, so they never force a sync. The device-name field in the Sync tab commits on Return, after ~1 s of quiet, or when the tab closes (`CommitTextField`).
 * `hasPassphrase` is a cached presence flag (`Keychain.has(account:)`, refreshed by `Keychain.set` / `delete`); SwiftUI renders never query the Keychain. "Sync Now" in the status menu is disabled (with the reason in its title) unless `SyncServicing.isReady`.
 * `Settings.resetToDefaults()` does not know `Settings.syncKeys`; if "Reset settings" should reset sync, also remove those keys (but keep `syncDeviceID`).
 * Concrete extras beyond `SyncServicing` (used by the tab): `SyncService.hasPassphrase`, `setPassphrase(_:)`, `removePassphrase()`, `devices`, `lastMessage`, `restore(from:passphrase:completion:)`,
-  and `Notification.Name.dittoSyncStatusChanged`.
+  and `Notification.Name.syncStatusChanged`.

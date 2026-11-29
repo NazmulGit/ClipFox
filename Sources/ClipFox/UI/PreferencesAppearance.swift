@@ -1,6 +1,6 @@
 // PreferencesAppearance.swift — Preferences › Appearance: light/dark, accent, themes (built-in, custom, import /
 // export, editor), row layout, list font, popup size and material, menu-bar icon, sticky notes. Every change posts
-// `.dittoSettingsChanged`, which the popup, the status item and AppDelegate apply live.
+// `.settingsChanged`, which the popup, the status item and AppDelegate apply live.
 
 import AppKit
 import SwiftUI
@@ -383,7 +383,7 @@ struct ThemePreview: View {
             : Color(dmHex: (HexColor(accent)?.contrastingText.rgbHex) ?? "#FFFFFF")
         let rows: [(String, String, Bool)] = [
             ("Meeting notes — Thursday", "now", false),
-            ("https://github.com/sabrogden/Ditto", "5m", true),
+            ("https://github.com/NazmulGit/ClipFox", "5m", true),
             ("SELECT * FROM Main ORDER BY clipOrder", "2h", false),
             ("#0A84FF", "Yesterday", false),
         ]

@@ -50,7 +50,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSText
         loadContent(forcePlain: NSEvent.modifierFlags.contains([.shift, .option]))
         w.center()
         updateTitle()
-        vaultObserver = NotificationCenter.default.addObserver(forName: .dittoVaultChanged, object: nil, queue: .main) { [weak self] _ in
+        vaultObserver = NotificationCenter.default.addObserver(forName: .vaultChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.vaultChanged() }
         }
     }

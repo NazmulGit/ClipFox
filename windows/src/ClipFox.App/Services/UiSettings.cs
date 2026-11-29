@@ -14,7 +14,7 @@ public sealed class UiSettings
 {
     // first run
     public bool FirstRunDone { get; set; }
-    public bool DittoImportOffered { get; set; }
+    public bool HistoryImportOffered { get; set; }
 
     // capture
     public string IncludeApps { get; set; } = "";
@@ -117,6 +117,10 @@ public sealed class UiSettings
         if (Backdrop is not ("None" or "Mica" or "Acrylic")) Backdrop = "None";
         if (PopupPosition is not ("Caret" or "Cursor" or "Previous")) PopupPosition = "Caret";
         if (VaultMethod is not ("" or "windows" or "password")) VaultMethod = "";
+        // Older builds stored the import-offered flag under a legacy key (kept in Extra): carry it over once.
+        if (Extra is not null && Extra.Remove(ClipFox.Core.LegacyNames.ImportOfferedSettingKey, out var offered)
+            && offered.ValueKind == JsonValueKind.True)
+            HistoryImportOffered = true;
         NoteColors ??= new(); NoteFrames ??= new(); OpenNoteIds ??= new(); NotesNotTopmost ??= new(); SearchHistory ??= new();
     }
 

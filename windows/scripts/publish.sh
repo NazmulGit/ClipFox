@@ -3,12 +3,12 @@
 # self-contained single-file ClipFox.exe for win-x64 and win-arm64 into windows/dist/win-<arch>/ and zips the
 # portable builds. Installers (Inno Setup) are built by CI only (.github/workflows/windows.yml).
 #
-# Usage: windows/scripts/publish.sh [version]      (default: $CLIPFOX_VERSION, else 2.0.0)
+# Usage: windows/scripts/publish.sh [version]      (default: $CLIPFOX_VERSION, else 2.0.1)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 win="$(cd "$here/.." && pwd)"
-version="${1:-${CLIPFOX_VERSION:-2.0.0}}"
+version="${1:-${CLIPFOX_VERSION:-2.0.1}}"
 version="${version#v}"
 dist="$win/dist"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1

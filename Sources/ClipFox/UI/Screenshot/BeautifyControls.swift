@@ -188,7 +188,7 @@ struct BeautifyDefaultsView: View {
 
     private func save() {
         ClipFoxCore.Settings.shared.beautifyDefaultStyle = style
-        NotificationCenter.default.post(name: .dittoSettingsChanged, object: nil)
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
     }
 
     var body: some View {
@@ -196,7 +196,7 @@ struct BeautifyDefaultsView: View {
             Toggle("Apply Beautify to every screenshot", isOn: Binding(
                 get: { autoApply },
                 set: { autoApply = $0; ClipFoxCore.Settings.shared.beautifyAutoApply = $0
-                    NotificationCenter.default.post(name: .dittoSettingsChanged, object: nil) }))
+                    NotificationCenter.default.post(name: .settingsChanged, object: nil) }))
             Text("When on, new screenshots get the default look below. You can still switch it off for one capture.")
                 .font(.caption).foregroundColor(.secondary)
 

@@ -5,7 +5,7 @@ import Testing
 func textFormat(_ s: String) -> ClipFormat { ClipFormat(type: ClipUTI.plainText, data: Data(s.utf8)) }
 
 func tempDir() -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("dittocore-tests-" + UUID().uuidString)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("clipfox-core-tests-" + UUID().uuidString)
     return url
 }
 
@@ -123,7 +123,7 @@ func texts(_ store: ClipStore, _ filter: ClipFilter = ClipFilter()) throws -> [S
         try s.makeTopSticky(id: b, inGroup: false)
         #expect(try texts(s) == ["b", "a", "c"])
         try s.removeSticky(id: b)
-        #expect(try s.clip(id: b)?.stickyClipOrder == Ditto.stickySentinel)
+        #expect(try s.clip(id: b)?.stickyClipOrder == ClipConstants.stickySentinel)
         #expect(try texts(s) == ["a", "c", "b"])
 
         var o = ClipStore.AddOptions()
@@ -149,8 +149,8 @@ func texts(_ store: ClipStore, _ filter: ClipFilter = ClipFilter()) throws -> [S
         let x = try add(s, "x", parent: g); let y = try add(s, "y", parent: g)
         try s.makeTopSticky(id: x, inGroup: true)
         try s.replaceTopSticky(id: y, inGroup: true)
-        #expect(try s.clip(id: x)?.stickyClipGroupOrder == Ditto.stickySentinel)
-        #expect(try s.clip(id: y)?.stickyClipGroupOrder != Ditto.stickySentinel)
+        #expect(try s.clip(id: x)?.stickyClipGroupOrder == ClipConstants.stickySentinel)
+        #expect(try s.clip(id: y)?.stickyClipGroupOrder != ClipConstants.stickySentinel)
     }
 
     @Test func groupOrderingAndListModes() throws {
@@ -267,7 +267,7 @@ func texts(_ store: ClipStore, _ filter: ClipFilter = ClipFilter()) throws -> [S
     @Test func filePermissions() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let path = dir.appendingPathComponent("sub/Ditto.db").path
+        let path = dir.appendingPathComponent("sub/ClipFox.db").path
         let s = try ClipStore(path: path)
         try add(s, "hello")
         let fm = FileManager.default

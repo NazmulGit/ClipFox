@@ -10,18 +10,17 @@ import ClipFoxCore
 
 extension Notification.Name {
     /// Posted (main thread) whenever clips/groups are added, changed or deleted.
-    static let dittoClipsChanged = Notification.Name("io.github.clipfox.clipsChanged")
+    static let clipsChanged = Notification.Name("io.github.clipfox.clipsChanged")
     /// Posted when settings that affect UI changed (theme, font, lines per row, …).
-    static let dittoSettingsChanged = Notification.Name("io.github.clipfox.settingsChanged")
+    static let settingsChanged = Notification.Name("io.github.clipfox.settingsChanged")
     /// Posted when any hotkey assignment changed; services re-register.
-    static let dittoHotkeysChanged = Notification.Name("io.github.clipfox.hotkeysChanged")
+    static let hotkeysChanged = Notification.Name("io.github.clipfox.hotkeysChanged")
     /// Posted when clipboard connection state changes.
-    static let dittoConnectionChanged = Notification.Name("io.github.clipfox.connectionChanged")
+    static let connectionChanged = Notification.Name("io.github.clipfox.connectionChanged")
 }
 
 /// Pasteboard type used to tag ClipFox's own writes so they are not re-captured.
-/// DittoMac's old marker (`ClipUTI.legacyInternalMarker`) is still treated as ours when reading (`ClipUTI.isInternalMarker`).
-let dittoInternalPasteboardType = NSPasteboard.PasteboardType(ClipUTI.internalMarker)
+let clipFoxInternalPasteboardType = NSPasteboard.PasteboardType(ClipUTI.internalMarker)
 
 @MainActor
 protocol ClipboardMonitoring: AnyObject {
@@ -187,7 +186,7 @@ final class AppState {
     }
 
     func clipsChanged() {
-        NotificationCenter.default.post(name: .dittoClipsChanged, object: nil)
+        NotificationCenter.default.post(name: .clipsChanged, object: nil)
     }
 
     /// Present a transient, non-blocking message (status bar popover / notification-like HUD).

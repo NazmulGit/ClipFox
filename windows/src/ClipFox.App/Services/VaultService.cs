@@ -195,7 +195,14 @@ internal sealed class VaultService : IDisposable
             byte[]? key = null;
             try
             {
-                key = await Task.Run(() => VaultCrypto.UnwrapWithPassword(wrapped, pw));
+                var unlocked = await Task.Run(() => VaultCrypto.UnlockWithPassword(wrapped, pw));
+                key = unlocked.Key;
+                if (unlocked.Upgraded is { } upgraded)
+                {
+                    // Wrapped by an earlier version: store it with the current labels right away.
+                    try { file.Wrapped = upgraded; WriteFile(file); Log.Info("Vault key re-wrapped with the current labels"); }
+                    catch (Exception ex) { file.Wrapped = wrapped; Log.Error("Re-wrapping the vault key failed", ex); }
+                }
             }
             catch (VaultException e) when (e.Kind == VaultException.Reason.WrongPassword)
             {

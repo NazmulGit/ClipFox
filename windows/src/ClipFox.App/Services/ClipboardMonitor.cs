@@ -8,8 +8,10 @@ using ClipFox.Core;
 namespace ClipFox.App.Services;
 
 /// <summary>
-/// Clipboard listener: AddClipboardFormatListener on the hidden message window → WM_CLIPBOARDUPDATE → debounce →
-/// read on a worker thread (clipboard opened with retries) → convert → ClipStore.AddClip → retention (debounced).
+/// Clipboard listener: AddClipboardFormatListener on the hidden window → WM_CLIPBOARDUPDATE → debounce → read on a
+/// dedicated STA thread (clipboard opened with that thread's window, with retries) → convert → ClipStore.AddClip →
+/// retention (debounced). A 500 ms GetClipboardSequenceNumber poll backs up the listener, so a lost or undelivered
+/// WM_CLIPBOARDUPDATE never means a lost copy. Every decision is recorded in <see cref="CaptureDiagnostics"/>.
 /// </summary>
 internal sealed class ClipboardMonitor : IDisposable
 {
@@ -17,9 +19,12 @@ internal sealed class ClipboardMonitor : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _debounce;
     private readonly DispatcherTimer _retention;
+    private readonly DispatcherTimer _poll;
+    private readonly StaWorker _reader;
     private readonly SemaphoreSlim _captureGate = new(1, 1);
-    private bool _listening;
+    private bool _listening, _listenerRegistered, _capturing, _pollNoticeLogged;
     private uint _lastSequence;
+    private string _pendingTrigger = "listener";
 
     /// <summary>When set, the next captured clip is filed into this group (quick-copy into group).</summary>
     public long? CaptureNextIntoGroup { get; set; }
@@ -30,33 +35,43 @@ internal sealed class ClipboardMonitor : IDisposable
     {
         _window = window;
         _dispatcher = Dispatcher.CurrentDispatcher;
-        _debounce = new DispatcherTimer(DispatcherPriority.Background, _dispatcher);
-        _debounce.Tick += (_, _) => { _debounce.Stop(); _ = CaptureAsync(force: false); };
+        // Normal priority: Background timers can be starved while the UI thread is busy.
+        _debounce = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher) { Interval = TimeSpan.FromMilliseconds(120) };
+        _debounce.Tick += (_, _) => { _debounce.Stop(); Run(force: false, _pendingTrigger); };
         _retention = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromSeconds(3) };
         _retention.Tick += (_, _) => { _retention.Stop(); RunRetention(); };
+        _poll = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
+        _poll.Tick += (_, _) => OnPoll();
+        _reader = new StaWorker("ClipFox clipboard reader");
         _window.Subscribe(OnMessage);
     }
 
     public bool IsListening => _listening;
+    /// <summary>True when AddClipboardFormatListener succeeded (otherwise only polling detects changes).</summary>
+    public bool ListenerRegistered => _listenerRegistered;
 
     public void Start()
     {
         if (_listening) return;
+        _listening = true;
+        _lastSequence = Native.GetClipboardSequenceNumber();
         if (Native.AddClipboardFormatListener(_window.Handle))
         {
-            _listening = true;
-            _lastSequence = Native.GetClipboardSequenceNumber();
-            Log.Info("Clipboard listener started");
+            _listenerRegistered = true;
+            Log.Info($"Clipboard listener started (hwnd 0x{_window.Handle.ToInt64():X})");
         }
-        else Log.Warn($"AddClipboardFormatListener failed ({System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
+        else Log.Warn($"AddClipboardFormatListener failed (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}); using polling only");
+        _poll.Start();
     }
 
     public void Stop()
     {
         if (!_listening) return;
-        Native.RemoveClipboardFormatListener(_window.Handle);
+        if (_listenerRegistered) Native.RemoveClipboardFormatListener(_window.Handle);
+        _listenerRegistered = false;
         _listening = false;
         _debounce.Stop();
+        _poll.Stop();
         Log.Info("Clipboard listener stopped");
     }
 
@@ -70,55 +85,105 @@ internal sealed class ClipboardMonitor : IDisposable
     private bool OnMessage(int msg, IntPtr wParam, IntPtr lParam)
     {
         if (msg != Native.WM_CLIPBOARDUPDATE) return false;
-        // Several updates arrive in a burst while an app writes format after format: wait until it settles.
-        _debounce.Stop();
-        _debounce.Interval = TimeSpan.FromMilliseconds(AppServices.Ui.CaptureDebounceMs);
-        _debounce.Start();
+        Interlocked.Increment(ref CaptureDiagnostics.ListenerEvents);
+        Schedule("listener");
         return true;
     }
 
-    /// <summary>"Save current clipboard": records the clipboard even when disconnected.</summary>
-    public Task SaveCurrentClipboardAsync() => CaptureAsync(force: true);
+    private void OnPoll()
+    {
+        if (!_listening || _capturing || _debounce.IsEnabled) return;
+        if (Native.GetClipboardSequenceNumber() == _lastSequence) return;
+        Interlocked.Increment(ref CaptureDiagnostics.PollEvents);
+        if (!_pollNoticeLogged && Interlocked.Read(ref CaptureDiagnostics.ListenerEvents) == 0)
+        {
+            _pollNoticeLogged = true;
+            Log.Warn("Clipboard change found by polling before any WM_CLIPBOARDUPDATE arrived (listener " +
+                     (_listenerRegistered ? "registered" : "not registered") + ")");
+        }
+        Schedule("poll");
+    }
 
-    private async Task CaptureAsync(bool force)
+    /// <summary>Several updates arrive in a burst while an app writes format after format: wait until it settles.</summary>
+    private void Schedule(string trigger)
+    {
+        _pendingTrigger = trigger;
+        _debounce.Stop();
+        _debounce.Interval = TimeSpan.FromMilliseconds(Math.Clamp(AppServices.Ui.CaptureDebounceMs, 20, 2000));
+        _debounce.Start();
+    }
+
+    /// <summary>"Save current clipboard": records the clipboard even when disconnected.</summary>
+    public Task SaveCurrentClipboardAsync() => CaptureSafeAsync(force: true, "save");
+
+    private void Run(bool force, string trigger) => _ = CaptureSafeAsync(force, trigger);
+
+    /// <summary>Never throws and never fails silently: every exception is logged and recorded.</summary>
+    private async Task CaptureSafeAsync(bool force, string trigger)
+    {
+        try { await CaptureAsync(force, trigger); }
+        catch (Exception ex)
+        {
+            Log.Error("Capture failed", ex);
+            CaptureDiagnostics.Record(trigger, "", $"failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private async Task CaptureAsync(bool force, string trigger)
     {
         if (!force && !AppServices.Settings.ConnectedToClipboard) return;
-        uint seq = Native.GetClipboardSequenceNumber();
-        if (!force && seq == _lastSequence) return;
-        _lastSequence = seq;
-
-        // Source app: the clipboard owner's process, else the foreground window (captured now, on the UI thread).
-        IntPtr owner = Native.GetClipboardOwner();
-        string sourceApp = SourceApps.FromWindow(owner);
-        if (sourceApp.Length == 0 || IsOwnProcess(sourceApp)) sourceApp = SourceApps.FromWindow(Native.GetForegroundWindow());
-        if (IsOwnProcess(sourceApp) && !force) sourceApp = "";
-
-        var s = AppServices.Settings;
-        var ui = AppServices.Ui;
-        if (!force)
-        {
-            if (sourceApp.Length > 0 && AppMatcher.Matches(s.ExcludeApps, sourceApp)) { Log.Info("Capture skipped: excluded app"); return; }
-            if (!string.IsNullOrWhiteSpace(ui.IncludeApps) && !AppMatcher.Matches(ui.IncludeApps, sourceApp)) { Log.Info("Capture skipped: not in include list"); return; }
-        }
-
-        if (!await _captureGate.WaitAsync(0)) { _debounce.Start(); return; } // a capture is running: retry after it
+        // Take the gate before looking at the sequence number, so a copy made while a capture runs is retried, not lost.
+        if (!await _captureGate.WaitAsync(0)) { Schedule(trigger); return; }
+        _capturing = true;
         try
         {
+            uint seq = Native.GetClipboardSequenceNumber();
+            if (!force && seq == _lastSequence) return;
+            _lastSequence = seq;
+
+            // Source app: the clipboard owner's process, else the foreground window (captured now, on the UI thread).
+            string sourceApp = "";
+            try
+            {
+                sourceApp = SourceApps.FromWindow(Native.GetClipboardOwner());
+                if (sourceApp.Length == 0 || IsOwnProcess(sourceApp)) sourceApp = SourceApps.FromWindow(Native.GetForegroundWindow());
+                if (IsOwnProcess(sourceApp) && !force) sourceApp = "";
+            }
+            catch (Exception ex) { Log.Warn($"Source app lookup failed: {ex.GetType().Name}"); sourceApp = ""; }
+
+            var s = AppServices.Settings;
+            var ui = AppServices.Ui;
+            if (!force)
+            {
+                if (sourceApp.Length > 0 && AppMatcher.Matches(s.ExcludeApps, sourceApp))
+                { CaptureDiagnostics.Record(trigger, "", $"skipped: {sourceApp} is in the ignore list"); return; }
+                if (!string.IsNullOrWhiteSpace(ui.IncludeApps) && !AppMatcher.Matches(ui.IncludeApps, sourceApp))
+                { CaptureDiagnostics.Record(trigger, "", $"skipped: {(sourceApp.Length > 0 ? sourceApp : "unknown app")} is not in the record-only list"); return; }
+            }
+
             long maxBytes = s.MaxClipSizeBytes > 0 ? s.MaxClipSizeBytes : 0;
             bool rich = ui.KeepRichFormats;
-            // Reading needs no window (OpenClipboard(NULL) is fine for reads), so it runs off the UI thread.
-            var snap = await Task.Run(() => ClipboardIO.Read(IntPtr.Zero, maxBytes, rich));
-            if (snap is null) { Log.Warn("Clipboard busy: capture skipped"); return; }
+            var reader = _reader;
+            var snap = await reader.Run(() => ClipboardIO.Read(reader.Hwnd, maxBytes, rich));
+            if (snap is null) { CaptureDiagnostics.Record(trigger, "", "skipped: clipboard busy (another app kept it open)"); return; }
+            var formatNames = ClipFormats.Names(snap.FormatOrder);
             if (snap.IgnoreReason is not null)
             {
-                if (!snap.HasMarker) Log.Info($"Capture skipped: {snap.IgnoreReason}");
+                CaptureDiagnostics.Record(trigger, formatNames, $"skipped: {snap.IgnoreReason}");
                 return;
             }
 
-            var built = await Task.Run(() => Convert(snap, s.DescTextSize));
+            int descChars = s.DescTextSize;
+            var built = await reader.Run(() => Convert(snap, descChars));
             if (built.Formats.Count == 0)
             {
-                if (snap.SkippedOversize) AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
+                if (snap.SkippedOversize)
+                {
+                    AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
+                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size");
+                }
+                else CaptureDiagnostics.Record(trigger, formatNames,
+                    snap.ImageSource is not null ? $"skipped: image in {snap.ImageSource} could not be decoded" : "skipped: no format ClipFox records");
                 return;
             }
 
@@ -146,11 +211,12 @@ internal sealed class ClipboardMonitor : IDisposable
                 if (total > maxBytes)
                 {
                     AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
+                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size");
                     return;
                 }
             }
 
-            long parent = CaptureNextIntoGroup ?? Ditto.TopLevelParent;
+            long parent = CaptureNextIntoGroup ?? ClipConstants.TopLevelParent;
             CaptureNextIntoGroup = null;
             var options = new AddOptions { AllowDuplicates = s.AllowDuplicates };
 
@@ -159,7 +225,7 @@ internal sealed class ClipboardMonitor : IDisposable
             if (s.CopyRules is { Count: > 0 } rules)
             {
                 var outcome = CopyRuleEngine.Evaluate(rules, built.Text, sourceApp, SourceApps.DisplayName(sourceApp));
-                if (outcome.Ignore) { Log.Info("Capture skipped: copy rule"); return; }
+                if (outcome.Ignore) { CaptureDiagnostics.Record(trigger, formatNames, "skipped: copy rule"); return; }
                 if (outcome.StripToPlain) built.Formats.RemoveAll(f => f.Type != ClipTypes.PlainText);
                 if (outcome.Text is not null && built.Text is not null && outcome.Text != built.Text)
                 {
@@ -168,7 +234,7 @@ internal sealed class ClipboardMonitor : IDisposable
                     built.Formats.Insert(0, new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(outcome.Text)));
                     built.Description = Describe(outcome.Text, null, null, s.DescTextSize);
                 }
-                if (built.Formats.Count == 0) return;
+                if (built.Formats.Count == 0) { CaptureDiagnostics.Record(trigger, formatNames, "skipped: copy rule left no format"); return; }
                 options.MakeTopSticky = outcome.MakeTopSticky;
                 options.MakeLastSticky = outcome.MakeLastSticky;
                 options.ReplaceTopSticky = outcome.ReplaceTopSticky;
@@ -176,19 +242,24 @@ internal sealed class ClipboardMonitor : IDisposable
                 if (!string.IsNullOrWhiteSpace(outcome.GroupName))
                 {
                     var name = outcome.GroupName.Trim();
-                    parent = AppServices.Store.FindGroup(name, Ditto.TopLevelParent) ?? AppServices.Store.CreateGroup(name, Ditto.TopLevelParent);
+                    parent = AppServices.Store.FindGroup(name, ClipConstants.TopLevelParent) ?? AppServices.Store.CreateGroup(name, ClipConstants.TopLevelParent);
                 }
             }
 
             var formats = built.Formats;
             var desc = built.Description;
-            var result = await Task.Run(() => AppServices.Store.AddClip(formats, desc, sourceApp, parent, options));
-            if (result.Kind == AddResultKind.Rejected) return;
-            if (neverAutoDelete && AppServices.Store.Clip(result.Id) is { DontAutoDelete: false } kept)
+            var store = AppServices.Store;
+            var result = await Task.Run(() => store.AddClip(formats, desc, sourceApp, parent, options));
+            if (result.Kind == AddResultKind.Rejected) { CaptureDiagnostics.Record(trigger, formatNames, "rejected by the store"); return; }
+            if (neverAutoDelete && store.Clip(result.Id) is { DontAutoDelete: false } kept)
             {
                 kept.DontAutoDelete = true;
-                AppServices.Store.Update(kept);
+                store.Update(kept);
             }
+            var what = string.Join("+", formats.Select(f => ClipTypes.DisplayName(f.Type)));
+            if (snap.ImageSource is not null) what += $" from {snap.ImageSource}";
+            CaptureDiagnostics.Record(trigger, formatNames, result.Kind == AddResultKind.Inserted
+                ? $"stored #{result.Id} ({what})" : $"already in history: moved #{result.Id} to the top ({what})");
 
             ui.CopyCount++;
             AppServices.SaveUiSoon();
@@ -196,11 +267,11 @@ internal sealed class ClipboardMonitor : IDisposable
             _retention.Start();
             ClipCaptured?.Invoke(result.Id);
         }
-        catch (Exception ex)
+        finally
         {
-            Log.Error("Capture failed", ex);
+            _capturing = false;
+            _captureGate.Release();
         }
-        finally { _captureGate.Release(); }
     }
 
     private static bool IsOwnProcess(string exeName) =>
@@ -213,7 +284,7 @@ internal sealed class ClipboardMonitor : IDisposable
         public string? Text;
     }
 
-    /// <summary>Snapshot → store formats + description. Pure apart from WIC image conversion (thread-safe).</summary>
+    /// <summary>Snapshot → store formats + description. Runs on the reader's STA thread (image conversion).</summary>
     private static Built Convert(ClipboardSnapshot snap, int descChars)
     {
         var b = new Built();
@@ -269,7 +340,7 @@ internal sealed class ClipboardMonitor : IDisposable
         return b;
     }
 
-    /// <summary>Mac/Ditto rule: files → "Copied File(s) - a, b"; text → first N chars (leading whitespace dropped); image → "Image (W × H)".</summary>
+    /// <summary>Same rule as the Mac app: files → "Copied File(s) - a, b"; text → first N chars (leading whitespace dropped); image → "Image (W × H)".</summary>
     public static string Describe(string? text, IReadOnlyList<string>? files, (int W, int H)? imageSize, int maxChars)
     {
         maxChars = Math.Max(maxChars, 20);
@@ -308,5 +379,6 @@ internal sealed class ClipboardMonitor : IDisposable
         Stop();
         _window.Unsubscribe(OnMessage);
         _retention.Stop();
+        _reader.Dispose();
     }
 }

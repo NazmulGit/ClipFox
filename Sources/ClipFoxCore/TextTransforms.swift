@@ -1,6 +1,6 @@
 import Foundation
 
-/// Special-paste text transforms, matching upstream Ditto (OleClipSource.cpp).
+/// Special-paste text transforms (Paste As: upper/lower/title case, trim, plain text …).
 public enum TextTransform: String, CaseIterable, Sendable {
     case plainText, upperCase, lowerCase, capitalize, sentenceCase, invertCase, trimWhiteSpace, camelCase,
          asciiOnly, removeLineFeeds, addOneLineFeed, addTwoLineFeeds, addCurrentTime, typoglycemia, slugify

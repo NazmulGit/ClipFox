@@ -1,124 +1,101 @@
 # Changelog
 
-All notable changes to ClipFox (called DittoMac before 2.0) are recorded here. The format follows
+All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - 2026-11-29
+## [2.0.1] - 2026-11-29
+Brand cleanup: all legacy names removed; database renamed to `ClipFox.db`; Keychain items and vault labels upgraded
+automatically; Friends protocol v3 (update all Macs).
+
 ### Changed
-- **DittoMac is now ClipFox — Clipboard & Screenshot.** New name, new fox icon, bundle id `io.github.clipfox.ClipFox`,
-  app `ClipFox.app`, download `ClipFox-<version>-universal.dmg`, repository https://github.com/NazmulGit/ClipFox
-  (old links redirect). Clip exports now use `.clipfox`; `.dittoclips` files still import.
-- New screenshots are saved to `~/Pictures/ClipFox Screenshots` unless you picked a folder yourself.
+- **Database file** is now `~/Library/Application Support/ClipFox/ClipFox.db`. At startup the database file used by
+  earlier versions is renamed to `ClipFox.db` together with its `-wal`/`-shm` files (never overwrites an existing file;
+  on failure the old file keeps being used and the problem is logged). Sticky notes get the source app
+  `io.github.clipfox.note`.
+- **Keychain** services are now `io.github.clipfox` (sync passphrase, Friends passphrase, upload secrets) and
+  `io.github.clipfox.vault` (vault keys). Items stored by earlier versions are copied to the new services on first
+  use, verified, and left in place.
+- **Vault** key wrapping uses the labels `ClipFox vault wrap v1` / `ClipFox vault verifier v1`. Keys wrapped by earlier
+  versions still unlock and are re-wrapped with the new labels on the first successful unlock.
+- **Friends protocol v3** (new KDF salt and handshake labels) and Bonjour type `_clipfox._tcp`. Version 2 and older
+  peers are refused, so **update every Mac that shares clips to 2.0.1**.
+- **Cloud sync** uses the `ClipFox Sync` folder. A sync folder created by an earlier version is renamed to
+  `ClipFox Sync` once (when both exist, `ClipFox Sync` is used). The `.dmsync` format is unchanged and stays
+  compatible with ClipFox for Windows.
+- **Themes:** the dark built-in theme is now called **Darker** (a saved selection is upgraded automatically). Theme
+  files use the format id `clipfox-theme` only; custom themes saved by earlier versions are upgraded at launch.
+- **Import:** clip files are `.clipfox` only. *Import Windows History…* imports a `ClipFox.db` copied from ClipFox for
+  Windows.
+- `org.clipfox.internal` is the only pasteboard marker recognised as ClipFox's own write; internal constants and
+  notification names (`io.github.clipfox.*`) carry the ClipFox name throughout.
 
-### Added
-- **Automatic move from DittoMac.** On first launch ClipFox asks DittoMac to quit, then moves your clipboard history,
-  locked notes, themes, upload history and sync state from `~/Library/Application Support/DittoMac` to `…/ClipFox` in
-  one step and copies your DittoMac settings. Nothing is deleted; if both folders exist, both are kept and ClipFox's is
-  used. Locked notes keep working (same Keychain items); grant Accessibility and Screen Recording to ClipFox once.
-- **Cloud sync stays compatible:** an existing `DittoMac Sync` folder keeps being used (otherwise `ClipFox Sync` is
-  created), and the encrypted `.dmsync` format and the Friends LAN protocol are unchanged, so DittoMac 1.x Macs and
-  ClipFox can keep syncing and sharing.
-- **Free uploads without an account:** Catbox (now the default provider, permanent links) and Litterbox (temporary,
-  deleted after 1, 12, 24 or 72 hours). Uploading works out of the box; the one-time notice naming the host still
-  appears before the first upload. 0x0.st, Imgur and custom endpoints are still available, and uploading can be
-  turned off. Returned links are checked against each provider's own host.
-- **ClipFox for Windows** ships in the same release (details below).
+### Upgrade notes
+- Install over 2.0.0. History, settings, locked notes, themes and sync carry over automatically.
+- If macOS asks whether ClipFox may use an existing Keychain item, choose **Always Allow**.
+- Friends sharing works only between Macs that all run 2.0.1.
 
-### ClipFox for Windows (new)
+## [2.0.0] - 2026-11-29
+First release of **ClipFox — Clipboard & Screenshot**, for Mac and Windows.
+
+### ClipFox for Mac
+- **Native universal app** (Apple silicon M1–M5 and Intel), macOS 13 Ventura or later; menu-bar icon, optional Dock
+  icon, starts at login by default.
+- **Clipboard history** for text, RTF, HTML, images and file references in a local SQLite database (folder `0700`,
+  file `0600`), with per-type control, include/exclude apps, size limits and duplicate handling. Password-manager clips
+  are never stored.
+- **Full formatting:** web archives, RTFD, JPEG/GIF/HEIC, PDF and links are kept byte for byte (64 MiB per format), so
+  a copy from Safari, Notes or Pages pastes back with its headings, styles and pictures. Rich-only clips get derived
+  plain text for search.
+- **Quick Paste popup** (⌃`, plus two alternates): search (wildcard, contains, regex; description, full-text and
+  quick-paste scopes), nested groups with a sidebar, sticky clips, paste positions ⌘1–⌘0, hold-modifier cycling,
+  always-on-top, thumbnails, colour swatches, previews, built-in editor, properties, compare, local QR codes, web search
+  and translate.
+- **Paste formats:** Original, Plain Text, Rich Text (no images), Markdown (⌥⇧Return) and HTML Source; Paste As /
+  Copy As submenus; default paste format; always paste plain text into chosen apps; **Save Clip As…** (⌘⇧S).
+- **Special paste:** UPPER, lower, Capitalize, Sentence case, Invert, Trim, CamelCase, ASCII-only, remove line feeds,
+  +line feed(s), +current time, Typoglycemia, Slugify; multi-paste with separator and reverse order; stitched images.
+- **Copy buffers** (5) and global hotkeys (activate ×3, text-only paste, save clipboard, last-ten positions, per-clip,
+  per-group).
+- **Copy Rules:** ignore, rewrite (regex), strip to plain text, make sticky, never auto-delete or file into a group,
+  matched by app or text. No scripts are run.
+- **Retention:** max entries, expiry, delete unused clips, delete clip data, compact, backup and restore.
+- **Import/export:** `.clipfox` export/import, import of ClipFox for Windows history, export to text or image files,
+  Share menu, multi-clip drag and drop as real files.
+- **Friends:** end-to-end encrypted LAN clip sharing (X25519 + PSK, ChaCha20-Poly1305, forward secrecy). Off by default.
+- **Screenshots (Lightshot replacement):** area (⌃⇧4), window (⌃⇧5) and full-screen (⌃⇧3) capture with a frozen-screen
+  overlay, selection move/resize, magnifier with colour code, ⌘A whole screen and hold-⌘ instant copy; pen, line,
+  arrow, rectangle, ellipse, marker, text, numbered steps, pixelate, blur, eyedropper, undo/redo; copy, save
+  (PNG/JPG/BMP), print, pin to screen. Every screenshot is added to the clipboard history.
+- **Beautify:** 18 presets, gradient/solid/transparent backgrounds, padding, rounded corners, shadow, outline,
+  macOS-window and browser frames, aspect ratios; per capture or automatic.
+- **Upload and share:** free uploads without an account through Catbox (default, permanent) or Litterbox (1–72 h), plus
+  0x0.st, Imgur with your own Client-ID or a custom HTTPS endpoint; a notice naming the host appears before uploading;
+  returned links are checked against the provider's host; share links for X, Facebook, Pinterest, VK, Reddit, LinkedIn,
+  WhatsApp, Telegram and email; search similar images.
+- **Locked sticky notes (vault):** AES-256-GCM at rest; unlock with Touch ID / Mac login password or a ClipFox
+  password; protected from every delete path; auto-lock, lock on sleep/screen lock; New Sticky Note (⌥⌘N) and floating
+  desktop notes.
+- **Cloud sync and backup** through any folder your cloud app syncs (Google Drive, iCloud Drive, Dropbox, OneDrive,
+  Box): end-to-end encrypted snapshots, additive merge across Macs and PCs, rolling backups, restore.
+- **Appearance:** light/dark/system, accent colour, 12 built-in themes, theme editor with import/export, row density,
+  timestamps, source-app icons, format badges, translucent popup, menu-bar icon styles.
+
+### ClipFox for Windows
 - **Native Windows 10 (1809+) / 11 app for x64 and ARM64**, installer (per-user, no admin) or portable zip.
-- **Clipboard history** in the Ditto tradition: tray icon, Quick Paste popup on **Ctrl+`**, search (wildcard / contains /
-  regex), groups, sticky clips, paste positions Ctrl+1…0, Paste As (original, plain text, rich text, Markdown, HTML
-  source), all special-paste transforms, multi-paste, drag-out, previews, editor, properties.
+- **Clipboard history:** tray icon, Quick Paste popup on **Ctrl+`**, search (wildcard / contains / regex), groups,
+  sticky clips, paste positions Ctrl+1…0, Paste As (original, plain text, rich text, Markdown, HTML source), all
+  special-paste transforms, multi-paste, drag-out, previews, editor, properties.
 - **Screenshots (Lightshot replacement):** **PrintScreen** area capture (falls back to Ctrl+Shift+4 if Windows'
   Snipping Tool owns the key), Ctrl+Shift+5 window, Ctrl+Shift+3 full screen; every Lightshot tool plus blur,
   pixelate, steps; copy, save, print, pin, **free upload (Catbox)** and share links, search similar; Beautify with 19
   presets including a Windows 11 frame.
 - **Locked sticky notes:** unlock with Windows Hello / your Windows account or a ClipFox password; desktop notes.
-- **Cloud sync with the Mac app:** pick your Google Drive, OneDrive, Dropbox or iCloud Drive folder — the encrypted
+- **Cloud sync with the Mac app:** pick your Google Drive, OneDrive, Dropbox or iCloud Drive folder; the encrypted
   `.dmsync` format is byte-compatible with ClipFox for Mac (verified both ways in tests), so Mac and PC share history.
-- **Import your Windows Ditto history** (`%APPDATA%\Ditto\Ditto.db`) on first run.
 - Start with Windows, light/dark theme, hotkey recorder, retention, backup.
 - Unsigned build: Windows SmartScreen shows a warning on first run (**More info → Run anyway**).
 
-## [1.2.0] - 2026-11-25
-### Added
-- **Screenshots (Lightshot replacement).** Area (⌃⇧4), window (⌃⇧5) and full-screen (⌃⇧3) capture with a frozen-screen
-  overlay, selection move/resize, magnifier with colour code, ⌘A whole screen and hold-⌘ instant copy; tools: pen, line,
-  arrow, rectangle, ellipse, marker, text, numbered steps, pixelate, blur, eyedropper, undo/redo; actions: copy, save
-  (PNG/JPG/BMP), print, pin to screen, upload and share by link, share to social networks, search similar images.
-  Every screenshot is added to the clipboard history.
-- **Beautify:** 18 professional presets, gradients/solid/transparent backgrounds, padding, rounded corners, shadow,
-  outline, macOS-window and browser frames, aspect ratios; per capture or automatic.
-- **Upload and share:** bring-your-own provider (custom HTTPS endpoint, Imgur with your Client-ID, 0x0.st), one-time
-  consent notice, upload history with delete for Imgur; share-link buttons for X, Facebook, Pinterest, VK, Reddit,
-  LinkedIn, WhatsApp, Telegram, email, and Google Lens search.
-- **Locked sticky notes (vault).** Lock clips so retention, delete-all, delete-unused and the Delete key can't remove
-  them; AES-256-GCM at rest; unlock with Touch ID / Mac login password or a new DittoMac password; auto-lock, lock on
-  sleep/screen lock; New Sticky Note (⌥⌘N) and floating desktop notes.
-- **Cloud sync and backup** through any folder your cloud app syncs (Google Drive, iCloud Drive, Dropbox, OneDrive, Box):
-  end-to-end encrypted snapshots, additive merge across Macs, rolling backups, restore.
-- **Appearance and customization:** light/dark/system, accent colour, theme editor with import/export, row density,
-  timestamps, source-app icons, format badges, translucent popup, menu-bar icon styles, popup polish.
-### Fixed
-- Capture/vault/sync hardening from two review passes (see `docs/kb/security-review-v12.md`).
-- Reset all settings now also resets the new screenshot, upload, sync, appearance and vault timing options.
-
-## [1.1.1] - 2026-11-25
-### Fixed
-- **Drag and drop of several clips now works.** Select any number of clips and drag them to Finder, the desktop,
-  Mail, Notes, Messages or another app: each clip is dropped as a real file (image, .rtfd/.rtf/.html/.txt) and also
-  offers its text/rich-text/image formats to apps that paste them directly. Clips copied from Finder are still
-  dragged as the original files.
-- Start-at-login now re-points itself at the installed copy if the app was moved or reinstalled.
-
-## [1.1.0] - 2026-11-23
-### Added
-- Full-fidelity formatting. With "Keep full formatting" (Preferences › Types, on by default) DittoMac also saves web
-  archives, RTFD (rich text with inline images), JPEG, GIF, HEIC, PDF and links, byte for byte, so a copy from Safari,
-  Notes or Pages pastes back with its headings, styles and pictures. Each format is capped at 64 MB.
-- Clips that only carry rich text (RTFD- or HTML-only sources) get a plain-text description and full-text search.
-- Paste formats: Original (keep all formatting), Plain Text, Rich Text (no images), Markdown and HTML Source.
-  Right-click › **Paste As** and **Copy As** submenus, for one clip or several.
-- ⌥⇧Return pastes as Markdown. HTML is converted by a new built-in converter (headings, nested lists, tables, code,
-  quotes, links and images); RTF/RTFD by font size and traits.
-- Preferences › Quick Paste: **Default paste format** (Return, double-click, ⌘1–⌘0 and global paste hotkeys) and
-  **Always paste plain text into these apps**.
-- **Save Clip As…** (⌘⇧S): Rich Text Document (.rtf, or .rtfd when the clip has images), Web Archive, HTML, Markdown,
-  Plain Text or PNG. With several clips selected, one file per clip is written to a folder.
-- Clip rows show a subtle symbol for clips that keep formatting, and for clips with an image as well as text.
-- The preview shows RTFD with its images and lists the clip's formats.
-
 ### Security
-- Web archives and HTML are never rendered by WebKit directly: previews go through the allow-list sanitiser, and
-  Markdown / plain-text conversion is pure Swift. Nothing is fetched from the network. Links are kept only for
-  http, https and mailto. RTFD previews keep image attachments only, and images too large to decode are shown as
-  thumbnails.
-
-## [1.0.1] - 2026-11-23
-### Changed
-- DittoMac now starts with your Mac by default. It registers itself as a login item on first launch. Turn this off in
-  Preferences › General or System Settings › General › Login Items; either choice is respected afterwards.
-
-## [1.0.0] - 2026-11-23
-First release: a native macOS port of Ditto 3.25.113.0.
-
-### Added
-- Clipboard history for text, RTF, HTML, images and file references, stored in SQLite (schema mirrors upstream).
-- Quick Paste popup (⌃`) with search (wildcard, contains, regex; description, full-text and quick-paste scopes),
-  nested groups, sticky clips, paste positions ⌘1–⌘0, hold-modifier cycling, and always-on-top.
-- All upstream special-paste transforms, multi-paste with separator and reverse, and stitched image paste.
-- Built-in editor, preview window, properties, compare, local QR codes, web search and translate.
-- 5 copy buffers, global hotkeys (activate ×3, text-only paste, save clipboard, last-ten positions, per-clip, per-group).
-- Copy Rules, a safe replacement for ChaiScript scripts and regex filters.
-- Retention (max entries, expiry), delete unused clips, delete clip data, compact, backup and restore.
-- Import of a Windows Ditto `Ditto.db`; `.dittoclips` export/import; export to text or image files; Share menu.
-- Friends: end-to-end encrypted LAN clip sharing (X25519 + PSK, ChaCha20-Poly1305). Off by default.
-- 12 upstream themes plus System; launch at login; menu-bar icon.
-- Universal binary (Apple silicon + Intel), macOS 13+.
-
-### Security
-- Fixed by design versus upstream: default network password, remote file read, unauthenticated encryption,
-  pre-auth DoS, string-built SQL, unsafe URL building and DLL/script code execution.
-  See `docs/kb/security-review-upstream.md`.
-- Port review fixes (HTML sanitiser allow-list, link scheme policy, image size probing, hardened import,
-  Friends inbox limits). See `docs/kb/security-review-port.md`.
+- Bound SQL everywhere, no plug-in or script execution, allow-list HTML sanitiser, link scheme policy, image size
+  probing, hardened import of untrusted databases, bounded Friends inbox. See `docs/kb/security-review-2.0.md` and
+  `docs/kb/security-review-v12.md`.

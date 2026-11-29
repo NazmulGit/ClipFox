@@ -58,21 +58,21 @@ final class PrefsModel: ObservableObject {
     /// Called after any setting write.
     func changed() {
         objectWillChange.send()
-        NotificationCenter.default.post(name: .dittoSettingsChanged, object: nil)
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
     }
 
     func hotkeysChanged() {
         objectWillChange.send()
-        NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil)
+        NotificationCenter.default.post(name: .hotkeysChanged, object: nil)
     }
 
-    /// Two-way binding onto a Settings property; writes post `.dittoSettingsChanged`.
+    /// Two-way binding onto a Settings property; writes post `.settingsChanged`.
     func b<T>(_ kp: ReferenceWritableKeyPath<ClipFoxCore.Settings, T>) -> Binding<T> {
         Binding(get: { self.s[keyPath: kp] },
                 set: { self.s[keyPath: kp] = $0; self.changed() })
     }
 
-    /// Binding onto a named hotkey (encoded KeyCombo); writes post `.dittoHotkeysChanged`.
+    /// Binding onto a named hotkey (encoded KeyCombo); writes post `.hotkeysChanged`.
     func hotkey(_ name: String) -> Binding<Int> {
         Binding(get: { self.s.hotkey(name) },
                 set: { v in
@@ -180,7 +180,7 @@ struct GeneralPrefs: View {
                 set: { v in
                     m.state.monitor?.isConnected = v
                     m.s.connectedToClipboard = v
-                    NotificationCenter.default.post(name: .dittoConnectionChanged, object: nil)
+                    NotificationCenter.default.post(name: .connectionChanged, object: nil)
                     m.changed()
                 })
     }

@@ -12,7 +12,7 @@ final class SyncLive: ObservableObject {
     private var timer: Timer?
 
     init() {
-        observer = NotificationCenter.default.addObserver(forName: .dittoSyncStatusChanged, object: nil, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: .syncStatusChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick += 1 }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in

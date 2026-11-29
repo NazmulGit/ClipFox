@@ -20,7 +20,7 @@ final class CopyBuffers: CopyBuffersServicing {
     init(state: AppState) {
         self.state = state
         reloadHotkeys()
-        observer = NotificationCenter.default.addObserver(forName: .dittoHotkeysChanged, object: nil, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: .hotkeysChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.reloadHotkeys() }
         }
     }
@@ -78,10 +78,10 @@ final class CopyBuffers: CopyBuffersServicing {
         }
         if items.isEmpty {
             let marker = NSPasteboardItem()
-            marker.setData(Data(), forType: dittoInternalPasteboardType)
+            marker.setData(Data(), forType: clipFoxInternalPasteboardType)
             items.append(marker)
         } else {
-            items[0].setData(Data(), forType: dittoInternalPasteboardType)
+            items[0].setData(Data(), forType: clipFoxInternalPasteboardType)
         }
         pb.writeObjects(items)
         state.monitor.ignoreChangeCount(pb.changeCount)

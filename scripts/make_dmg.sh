@@ -29,8 +29,10 @@ STAGE="$(mktemp -d "${TMPDIR:-/tmp}/clipfox-dmg.XXXXXX")"
 trap 'rm -rf "${STAGE}"' EXIT
 
 echo "==> Staging"
-# ditto preserves the code signature and extended attributes that cp can drop.
-ditto "${APP}" "${STAGE}/ClipFox.app"
+# macOS cp -R copies symlinks as links and keeps extended attributes; -p keeps modes and times. The copy must keep
+# the code signature intact, so verify it before packaging.
+cp -Rp "${APP}" "${STAGE}/ClipFox.app"
+codesign --verify --deep --strict "${STAGE}/ClipFox.app"
 ln -s /Applications "${STAGE}/Applications"
 
 cat > "${STAGE}/READ ME FIRST.txt" <<'EOF'
@@ -63,15 +65,14 @@ ClipFox - installation notes
    Because this build is not signed with a stable identity, you may need to
    turn it off and on again after each update.
 
-4. Coming from DittoMac? ClipFox is the same app with a new name. On first
-   launch it asks DittoMac to quit, then moves your clipboard history, settings,
-   locked notes and themes over (nothing is deleted). Afterwards move
-   DittoMac to the Trash and grant Accessibility and Screen Recording to
-   ClipFox. If macOS asks whether ClipFox may use the "io.github.dittomac"
-   Keychain items, choose Always Allow.
+4. Updating from an earlier version? Quit ClipFox, replace the app in
+   Applications and open it again. Your history, settings, locked notes and
+   themes are kept and upgraded automatically (nothing is deleted). If macOS
+   asks whether ClipFox may use its Keychain items, choose Always Allow.
+   Friends (LAN sharing) needs the same ClipFox version on every Mac.
 
 ClipFox is free software under the GNU GPL v3 (see the LICENSE file inside
-the app bundle). It is based on Ditto by Scott Brogden.
+the app bundle).
 EOF
 
 echo "==> Creating ${DMG_NAME}"

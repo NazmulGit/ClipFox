@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ClipFoxCore
 
-/// Regression tests for docs/kb/security-review-port.md (P1 HTML sanitiser, P2 link schemes, P5 import, P6 images).
+/// Regression tests for docs/kb/security-review-2.0.md (P1 HTML sanitiser, P2 link schemes, P5 import, P6 images).
 @Suite struct ContentSafetyTests {
 
     // MARK: HTML sanitiser
@@ -131,7 +131,7 @@ import Testing
             """)
         }
         let store = try ClipStore.inMemory()
-        #expect(throws: SQLiteError.self) { try ImportExport.importWindowsDitto(from: URL(fileURLWithPath: path), into: store) }
+        #expect(throws: SQLiteError.self) { try ImportExport.importWindowsDatabase(from: URL(fileURLWithPath: path), into: store) }
         #expect(throws: SQLiteError.self) { try ImportExport.importClips(from: URL(fileURLWithPath: path), into: store) }
     }
 
@@ -139,7 +139,7 @@ import Testing
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let path = dir.appendingPathComponent("Ditto.db").path
+        let path = dir.appendingPathComponent("ClipFox.db").path
         do {
             let db = try SQLiteDatabase(path: path)
             try db.exec("""
@@ -151,7 +151,7 @@ import Testing
             try db.run("INSERT INTO Data(lParentID, strClipBoardFormat, ooData) VALUES(1, 'CF_TEXT', ?)", [.blob(Data("small".utf8))])
         }
         let store = try ClipStore.inMemory()
-        let s = try ImportExport.importWindowsDitto(from: URL(fileURLWithPath: path), into: store, maxFormatBytes: 1000)
+        let s = try ImportExport.importWindowsDatabase(from: URL(fileURLWithPath: path), into: store, maxFormatBytes: 1000)
         #expect(s.clipsImported == 1)
         let clip = try #require(try store.clips(ClipFilter(limit: 0)).first)
         #expect(try store.formatTypes(clipID: clip.id).map(\.type) == [ClipUTI.plainText])   // 5000-byte PNG skipped

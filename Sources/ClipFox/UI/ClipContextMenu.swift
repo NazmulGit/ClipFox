@@ -265,7 +265,7 @@ final class ClipContextMenu {
         menu.addItem(item("Backup Database…") { [qp] in qp.backupDatabase() })
         menu.addItem(item("Restore Database…") { [qp] in qp.restoreDatabase() })
         menu.addItem(item("Compact Database") { [qp] in qp.compactDatabase() })
-        menu.addItem(item("Import Windows Ditto Database…") { [qp] in qp.importWindowsDatabase() })
+        menu.addItem(item("Import Windows History…") { [qp] in qp.importWindowsDatabase() })
         menu.addItem(.separator())
         menu.addItem(item("Refresh", "r") { [qp] in qp.reload(keepSelection: true) })
         menu.addItem(item("Preferences…", ",") { [qp] in qp.showPreferences() })

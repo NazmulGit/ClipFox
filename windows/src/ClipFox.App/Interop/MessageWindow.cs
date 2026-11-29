@@ -3,14 +3,20 @@ using System.Windows.Interop;
 namespace ClipFox.App.Interop;
 
 /// <summary>
-/// Hidden message-only window (HWND_MESSAGE parent) owned by the UI thread. Receives WM_CLIPBOARDUPDATE, WM_HOTKEY
-/// and anything else a service subscribes to. Message-only windows are never shown and never get focus.
+/// Hidden window owned by the creating thread. Receives WM_CLIPBOARDUPDATE, WM_HOTKEY and anything else a service
+/// subscribes to. It is a real top-level tool window (WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) that is never
+/// shown, rather than a message-only (HWND_MESSAGE) window: top-level windows are what every clipboard listener and
+/// hotkey owner on Windows is tested with, and a never-shown tool window has no taskbar / Alt+Tab entry and never
+/// takes focus.
 /// </summary>
 internal sealed class MessageWindow : IDisposable
 {
     public delegate bool MessageHandler(int msg, IntPtr wParam, IntPtr lParam);
 
+    private const int WS_POPUP = unchecked((int)0x80000000);
+
     private readonly HwndSource _source;
+    private readonly HwndSourceHook _hook;   // kept in a field: the window must never lose its hook
     private readonly List<MessageHandler> _handlers = new();
     private bool _disposed;
 
@@ -22,12 +28,15 @@ internal sealed class MessageWindow : IDisposable
         {
             Width = 0,
             Height = 0,
-            WindowStyle = 0,
-            ExtendedWindowStyle = 0,
-            ParentWindow = Native.HWND_MESSAGE,
+            PositionX = -32000,
+            PositionY = -32000,
+            WindowStyle = WS_POPUP,
+            ExtendedWindowStyle = (int)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE),
+            ParentWindow = IntPtr.Zero,
         };
         _source = new HwndSource(p);
-        _source.AddHook(Hook);
+        _hook = Hook;
+        _source.AddHook(_hook);
     }
 
     public void Subscribe(MessageHandler handler) => _handlers.Add(handler);
@@ -54,6 +63,6 @@ internal sealed class MessageWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        try { _source.RemoveHook(Hook); _source.Dispose(); } catch { }
+        try { _source.RemoveHook(_hook); _source.Dispose(); } catch { }
     }
 }

@@ -119,27 +119,27 @@ public partial class App : Application
                 HudWindow.Toast($"ClipFox is running. Press {HotkeyService.Format(AppServices.Settings.GetHotkey("activate"))} for Quick Paste.");
         }
 
-        if (!ui.DittoImportOffered && File.Exists(Paths.DittoDatabasePath))
+        if (!ui.HistoryImportOffered && File.Exists(Paths.ImportDatabasePath))
         {
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(StartInBackground ? 20 : 3) };
-            timer.Tick += (_, _) => { timer.Stop(); OfferDittoImport(); };
+            timer.Tick += (_, _) => { timer.Stop(); OfferHistoryImport(); };
             timer.Start();
         }
     }
 
-    internal async void OfferDittoImport(bool manual = false)
+    internal async void OfferHistoryImport(bool manual = false)
     {
         var ui = AppServices.Ui;
-        ui.DittoImportOffered = true;
+        ui.HistoryImportOffered = true;
         AppServices.SaveUiSoon();
-        string? path = Paths.DittoDatabasePath;
+        string? path = Paths.ImportDatabasePath;
         if (manual)
         {
-            // "Import from Ditto…": default location, or pick another Ditto.db (portable Ditto).
+            // Settings button: default location, or pick another database file (e.g. a portable install).
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Choose Ditto's database (Ditto.db)",
-                Filter = "Ditto database (*.db)|*.db|All files (*.*)|*.*",
+                Title = "Choose the clipboard history database to import",
+                Filter = "Clipboard history database (*.db)|*.db|All files (*.*)|*.*",
                 InitialDirectory = Directory.Exists(Path.GetDirectoryName(path)) ? Path.GetDirectoryName(path) : null,
                 FileName = File.Exists(path) ? Path.GetFileName(path) : "",
             };
@@ -149,26 +149,28 @@ public partial class App : Application
         else
         {
             if (!File.Exists(path)) return;
-            if (!Dialogs.Confirm(null, "Import your Ditto history?",
-                    "ClipFox found a Ditto database on this PC. Import its clips and groups into ClipFox? Ditto itself isn't changed.",
-                    "Import", "Not now")) return;
+            if (!Dialogs.Confirm(null, "Import your history from another clipboard manager?",
+                    "ClipFox found another clipboard manager's history on this PC. Import its clips and groups into ClipFox? " +
+                    "The other app's data isn't changed.",
+                    LegacyNames.ImportFromLabel.TrimEnd('…'), "Not now")) return;
         }
         var store = AppServices.Store;
-        HudWindow.Toast("Importing from Ditto…");
+        HudWindow.Toast("Importing clipboard history…");
         try
         {
-            var r = await Task.Run(() => WindowsDittoImport.ImportDetailed(path, store));
+            var r = await Task.Run(() => HistoryImport.ImportDetailed(path, store));
             var extra = new List<string>();
             if (r.GroupsCreated > 0) extra.Add($"{r.GroupsCreated} groups");
             if (r.Duplicates > 0) extra.Add($"{r.Duplicates} already here");
             if (r.Skipped > 0) extra.Add($"{r.Skipped} skipped");
-            HudWindow.Toast($"Imported {r.ClipsImported} clips from Ditto" + (extra.Count > 0 ? $" ({string.Join(", ", extra)})" : ""), "Import finished", 6);
-            Log.Info($"Ditto import: {r.ClipsImported} imported, {r.GroupsCreated} groups, {r.Duplicates} duplicates, {r.Skipped} skipped");
+            HudWindow.Toast($"Imported {r.ClipsImported} clips" + (extra.Count > 0 ? $" ({string.Join(", ", extra)})" : ""), "Import finished", 6);
+            Log.Info($"History import: {r.ClipsImported} imported, {r.GroupsCreated} groups, {r.Duplicates} duplicates, {r.Skipped} skipped");
         }
         catch (Exception ex)
         {
-            Log.Error("Ditto import failed", ex);
-            Dialogs.Info(null, "Import from Ditto", "The Ditto database couldn't be imported. If Ditto is running, close it and try again from Settings › General.");
+            Log.Error("History import failed", ex);
+            Dialogs.Info(null, "Import failed",
+                "The database couldn't be imported. If the other clipboard manager is running, close it and try again from Settings › General.");
         }
     }
 

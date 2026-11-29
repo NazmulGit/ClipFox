@@ -60,7 +60,7 @@ public static class AppServices
         {
             try
             {
-                store.AddClip(new[] { new ClipFormat(ClipTypes.Png, png) }, desc, "screenshot", Ditto.TopLevelParent,
+                store.AddClip(new[] { new ClipFormat(ClipTypes.Png, png) }, desc, "screenshot", ClipConstants.TopLevelParent,
                     new AddOptions { AllowDuplicates = true });
             }
             catch (Exception ex) { Log.Error("Adding screenshot to history failed", ex); }

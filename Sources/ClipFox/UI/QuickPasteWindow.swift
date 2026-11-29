@@ -80,7 +80,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate, NSTableViewDataSou
     private var syncingSidebar = false
 
     // Navigation
-    var currentGroupID: Int64? { didSet { if oldValue != currentGroupID { lastGroupID = oldValue ?? Ditto.topLevelParent } } }
+    var currentGroupID: Int64? { didSet { if oldValue != currentGroupID { lastGroupID = oldValue ?? ClipConstants.topLevelParent } } }
     private(set) var lastGroupID: Int64?
     var currentGroupName: String?
 
@@ -128,10 +128,10 @@ final class QuickPasteController: NSObject, NSWindowDelegate, NSTableViewDataSou
         applySettings()
 
         let nc = NotificationCenter.default
-        nc.addObserver(self, selector: #selector(clipsChangedNote), name: .dittoClipsChanged, object: nil)
-        nc.addObserver(self, selector: #selector(settingsChangedNote), name: .dittoSettingsChanged, object: nil)
-        nc.addObserver(self, selector: #selector(connectionChangedNote), name: .dittoConnectionChanged, object: nil)
-        nc.addObserver(self, selector: #selector(vaultChangedNote), name: .dittoVaultChanged, object: nil)
+        nc.addObserver(self, selector: #selector(clipsChangedNote), name: .clipsChanged, object: nil)
+        nc.addObserver(self, selector: #selector(settingsChangedNote), name: .settingsChanged, object: nil)
+        nc.addObserver(self, selector: #selector(connectionChangedNote), name: .connectionChanged, object: nil)
+        nc.addObserver(self, selector: #selector(vaultChangedNote), name: .vaultChanged, object: nil)
         appObservers.append(nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appResignedActive() }
         })
@@ -388,7 +388,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate, NSTableViewDataSou
                 setGroup(g.id, reload: false)
             }
         }
-        if let groupID { setGroup(groupID == Ditto.topLevelParent ? nil : groupID, reload: false) }
+        if let groupID { setGroup(groupID == ClipConstants.topLevelParent ? nil : groupID, reload: false) }
 
         refreshLocalShortcuts()
         if !panel.isVisible { positionPanel(caret: caret) }
@@ -402,7 +402,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate, NSTableViewDataSou
         installFlagsMonitor()
         if settings.menuBarCountBaseline != settings.copyCountTotal {
             settings.menuBarCountBaseline = settings.copyCountTotal
-            NotificationCenter.default.post(name: .dittoMenuBarBadgeChanged, object: nil)
+            NotificationCenter.default.post(name: .menuBarBadgeChanged, object: nil)
         }
     }
 
@@ -653,7 +653,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate, NSTableViewDataSou
 
     func goBack() {
         guard let gid = currentGroupID else { return }
-        let parent = (try? store.clip(id: gid))?.parentID ?? Ditto.topLevelParent
+        let parent = (try? store.clip(id: gid))?.parentID ?? ClipConstants.topLevelParent
         let previous = gid
         setGroup(parent <= 0 ? nil : parent)
         if let row = clips.firstIndex(where: { $0.id == previous }) {
@@ -1006,7 +1006,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate, NSTableViewDataSou
             }
         }
         let root = QuickPasteGroupNode(id: nil, name: "History")
-        groupRoots = [root] + build(Ditto.topLevelParent)
+        groupRoots = [root] + build(ClipConstants.topLevelParent)
         // Orphans (parent missing) at top level.
         let orphans = all.filter { !visited.contains($0.id) }
         for g in orphans where !visited.contains(g.id) {

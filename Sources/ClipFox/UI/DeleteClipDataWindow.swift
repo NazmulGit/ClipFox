@@ -106,7 +106,7 @@ final class DeleteClipDataModel: ObservableObject {
         let ids = Array(selection)
         guard !ids.isEmpty,
               confirm("Delete \(ids.count) clip(s)?", "The selected clips and all of their data will be permanently deleted. This cannot be undone.", button: "Delete") else { return }
-        do { try state.store.deleteData(clipIDs: ids, types: nil); ClipThumbnailCache.shared.invalidate(); state.clipsChanged(); NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil); message = "Deleted \(ids.count) clip(s)."; search() }
+        do { try state.store.deleteData(clipIDs: ids, types: nil); ClipThumbnailCache.shared.invalidate(); state.clipsChanged(); NotificationCenter.default.post(name: .hotkeysChanged, object: nil); message = "Deleted \(ids.count) clip(s)."; search() }
         catch { message = error.localizedDescription }
     }
 
@@ -114,7 +114,7 @@ final class DeleteClipDataModel: ObservableObject {
         let ids = Array(selection)
         guard !ids.isEmpty, !formatType.isEmpty,
               confirm("Delete \(formatType) data?", "Only the \(formatType) format will be removed from \(ids.count) clip(s). This cannot be undone.", button: "Delete Format") else { return }
-        do { try state.store.deleteData(clipIDs: ids, types: [formatType]); ClipThumbnailCache.shared.invalidate(); state.clipsChanged(); NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil); message = "Deleted \(formatType) data from \(ids.count) clip(s)."; search() }
+        do { try state.store.deleteData(clipIDs: ids, types: [formatType]); ClipThumbnailCache.shared.invalidate(); state.clipsChanged(); NotificationCenter.default.post(name: .hotkeysChanged, object: nil); message = "Deleted \(formatType) data from \(ids.count) clip(s)."; search() }
         catch { message = error.localizedDescription }
     }
 

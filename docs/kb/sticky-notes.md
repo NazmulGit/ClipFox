@@ -1,9 +1,10 @@
-# Sticky notes and desktop notes (v1.2)
+# Sticky notes and desktop notes
 
 User request: "sticky note as lock system so that mistakenly it doesn't get deleted; lock with the Mac password or a
 new password". A **sticky note** is an ordinary clip — normally top-sticky — created by **New Sticky Note**, with
-source app `io.github.dittomac.note` (`StickyNoteMarker.sourceApp`; a legacy value kept because it is stored in existing databases). It can be locked like any clip (vault, see
-`vault.md`), which encrypts it and protects it from every delete path.
+source app `io.github.clipfox.note` (`StickyNoteMarker.sourceApp`). Notes created by earlier versions carry an older
+marker; an idempotent fix-up when the database opens rewrites them to `io.github.clipfox.note`. A note can be locked
+like any clip (vault, see `vault.md`), which encrypts it and protects it from every delete path.
 
 ## Creating
 ⌥⌘N (popup, app menu), context menu, More menu, status menu, Preferences › Appearance → `StickyNoteCenter.newNote`

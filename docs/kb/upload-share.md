@@ -1,4 +1,4 @@
-# Upload and share by link (v1.2, free providers in v2.0)
+# Upload and share by link
 
 Code: `Sources/ClipFoxCore/Upload.swift` (pure logic), `UploadEngine.swift` (URLSession), `ShareLinks.swift`, `Settings+Upload.swift`;
 app side `Services/Upload/ImageUploader.swift` and `UI/Screenshot/UploadSettingsView.swift`.
@@ -18,14 +18,15 @@ Upload talks only to a provider the user can see and change in Preferences › S
 |---|---|---|
 | `catbox` (**default**) | `POST https://catbox.moe/user/api.php`, multipart `reqtype=fileupload` + file field `fileToUpload`. Free, no account, no key | Plain-text URL; the link must be https on `files.catbox.moe`. Files are permanent; no delete support (anonymous uploads have no delete API) |
 | `litterbox` | `POST https://litterbox.catbox.moe/resources/internals/api.php`, multipart `reqtype=fileupload`, `time` = `1h` \| `12h` \| `24h` \| `72h` (default `24h`, anything else becomes `24h`), file field `fileToUpload`. Free, no account | Plain-text URL; the link must be https on `litter.catbox.moe`. The host deletes the file after `time` |
-| `custom` | `POST` the user's https endpoint (http only for `localhost`, `127.0.0.1`, `::1`), multipart field name configurable (default `file`), optional one extra header (name in prefs, **value in the Keychain**, account `upload.customHeader`) | Plain-text URL (first non-empty line) or a dotted JSON key path such as `data.link`; numeric path parts index arrays (`data.0.link`) |
-| `imgur` | `POST https://api.imgur.com/3/image`, header `Authorization: Client-ID <id>`, multipart field `image`. The Client-ID is the **user's own** (Keychain account `upload.imgurClientID`); ClipFox ships none | JSON `data.link`; `data.deletehash` is kept for `delete` (`DELETE /3/image/<hash>`) |
+| `custom` | `POST` the user's https endpoint (http only for `localhost`, `127.0.0.1`, `::1`), multipart field name configurable (default `file`), optional one extra header (name in prefs, **value in the Keychain**, service `io.github.clipfox`, account `upload.customHeader`) | Plain-text URL (first non-empty line) or a dotted JSON key path such as `data.link`; numeric path parts index arrays (`data.0.link`) |
+| `imgur` | `POST https://api.imgur.com/3/image`, header `Authorization: Client-ID <id>`, multipart field `image`. The Client-ID is the **user's own** (Keychain service `io.github.clipfox`, account `upload.imgurClientID`); ClipFox ships none | JSON `data.link`; `data.deletehash` is kept for `delete` (`DELETE /3/image/<hash>`) |
 | `zeroX0` | `POST https://0x0.st`, multipart field `file`, optional `expires=<hours>` and `secret=` (hard-to-guess URL), `User-Agent: ClipFox/<version>` | Plain-text URL. No delete support |
 
-`uploadProvider` unset (new installs, and DittoMac users who never configured a provider) means **Catbox**
+`uploadProvider` unset (new installs, and users who never configured a provider) means **Catbox**
 (`UploadProviderKind.defaultProvider`), so uploading works out of the box; nothing is sent until the user presses Upload and accepts the
 notice below. Choosing **Off** in Preferences stores `"off"` (`uploadProvider == nil`); an unknown stored value falls back to Catbox. A
-provider chosen in DittoMac (`zeroX0`, `imgur`, `custom`) is kept. The user agent is `ClipFox/<version>` on every request.
+provider the user chose (`litterbox`, `zeroX0`, `imgur`, `custom`) is kept across updates. The user agent is `ClipFox/<version>` on
+every request.
 
 ## Validation and limits
 | Rule | Value |
@@ -54,7 +55,7 @@ provider chosen in DittoMac (`zeroX0`, `imgur`, `custom`) is kept. The user agen
 `https://lens.google.com/uploadbyurl?url=…`. Every value is percent-encoded with the RFC 3986 *unreserved* set (so `&`, `=`, `#`, `+`, spaces and
 non-ASCII are escaped) and placed with `URLComponents.percentEncodedQuery`. A link that is not https, has no host, has userinfo or exceeds 2048
 characters returns `nil` for every network. `mailto:` is produced only for the Email button and is opened by `NSWorkspace` on the user's click; it is never fetched.
-`https://x.com/intent/post` is X's current web intent (formerly `twitter.com/intent/tweet`).
+`https://x.com/intent/post` is X's current web intent (it replaced `twitter.com/intent/tweet`).
 
 ## Integrator checklist
 - Call `ensureReady` then `upload`; show `UploadError.errorDescription` on failure; open web-intent URLs with `NSWorkspace.shared.open`.

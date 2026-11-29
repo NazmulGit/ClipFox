@@ -2,8 +2,9 @@
 //
 //  - Data key: random 256-bit AES key. Every locked blob is AES-256-GCM sealed under it, stored as the CryptoKit
 //    "combined" representation: 12-byte nonce ‖ ciphertext ‖ 16-byte tag, with AAD that binds the blob to its row.
-//  - Password method: the data key is wrapped (AES-GCM, AAD "DittoMac vault wrap v1") under a KEK derived from the
-//    user's password with PBKDF2-HMAC-SHA256 (600 000 iterations by default; clamped to 100 000…2 000 000).
+//  - Password method: the data key is wrapped (AES-GCM, AAD "ClipFox vault wrap v1") under a KEK derived from the
+//    user's password with PBKDF2-HMAC-SHA256 (600 000 iterations by default; clamped to 100 000…2 000 000). Keys wrapped
+//    with the labels used before the rename (LegacyNames) still open, and come back re-wrapped with the current labels.
 //  - Nothing here logs, prints or persists secrets.
 using System.Security.Cryptography;
 using System.Text;
@@ -38,8 +39,11 @@ public static class VaultCrypto
     public const int MinPasswordLength = 8;
     /// AES-GCM combined-representation overhead (nonce + tag).
     public const int SealOverhead = NonceByteCount + TagByteCount;
-    public static readonly byte[] WrapAad = Encoding.UTF8.GetBytes("DittoMac vault wrap v1");
-    internal static readonly byte[] VerifierLabel = Encoding.UTF8.GetBytes("DittoMac vault verifier v1");
+    public static readonly byte[] WrapAad = Encoding.UTF8.GetBytes("ClipFox vault wrap v1");
+    internal static readonly byte[] VerifierLabel = Encoding.UTF8.GetBytes("ClipFox vault verifier v1");
+    /// Labels of keys wrapped before the rename: accepted by UnlockWithPassword only to upgrade such keys.
+    internal static readonly byte[] LegacyWrapAad = Encoding.UTF8.GetBytes(LegacyNames.VaultWrapAad);
+    internal static readonly byte[] LegacyVerifierLabel = Encoding.UTF8.GetBytes(LegacyNames.VaultVerifierLabel);
 
     public static byte[] NewKey() => RandomNumberGenerator.GetBytes(KeyByteCount);
 
@@ -99,7 +103,7 @@ public static class VaultCrypto
         finally { CryptographicOperations.ZeroMemory(pw); }
     }
 
-    /// Wraps (AES-GCM, AAD "DittoMac vault wrap v1") a data key under a key-encryption key.
+    /// Wraps (AES-GCM, AAD WrapAad) a data key under a key-encryption key.
     public static byte[] Wrap(byte[] dataKey, byte[] kek) => Seal(dataKey, kek, WrapAad);
 
     public static byte[] Unwrap(byte[] wrapped, byte[] kek)
@@ -111,6 +115,7 @@ public static class VaultCrypto
 
     /// HMAC-SHA256(KEK, label): lets unlock reject a wrong password before attempting AES-GCM.
     public static byte[] PasswordVerifier(byte[] kek) => HMACSHA256.HashData(kek, VerifierLabel);
+    internal static byte[] PasswordVerifier(byte[] kek, byte[] label) => HMACSHA256.HashData(kek, label);
 
     public static bool ConstantTimeEquals(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
         CryptographicOperations.FixedTimeEquals(a, b);
@@ -156,18 +161,38 @@ public static class VaultCrypto
 
     public static byte[] UnwrapWithPassword(WrappedKey w, string password) => UnwrapWithPassword(w, password, MinIterations);
 
-    internal static byte[] UnwrapWithPassword(WrappedKey w, string password, int minimumIterations)
+    internal static byte[] UnwrapWithPassword(WrappedKey w, string password, int minimumIterations) =>
+        UnlockWithPassword(w, password, minimumIterations).Key;
+
+    /// Result of UnlockWithPassword: the data key, plus, when `w` was wrapped with the labels used before the rename,
+    /// the same key re-wrapped with the current labels (same salt and iterations, fresh nonce) to store right away.
+    public sealed record Unlocked(byte[] Key, WrappedKey? Upgraded);
+
+    public static Unlocked UnlockWithPassword(WrappedKey w, string password) => UnlockWithPassword(w, password, MinIterations);
+
+    /// Current labels first; if the verifier does not match, the previous labels with the same KEK (no second PBKDF2).
+    internal static Unlocked UnlockWithPassword(WrappedKey w, string password, int minimumIterations)
     {
         if (w.Version != 1) throw new VaultException(VaultException.Reason.UnsupportedVersion);
         var kek = Pbkdf2(password, w.Salt, w.Iterations, minimumIterations);
         try
         {
-            if (!ConstantTimeEquals(PasswordVerifier(kek), w.Verifier)) throw new VaultException(VaultException.Reason.WrongPassword);
-            try { return Unwrap(w.Wrapped, kek); }
-            catch (VaultException e) when (e.Kind == VaultException.Reason.InvalidCiphertext)
-            { throw new VaultException(VaultException.Reason.WrongPassword); }
+            if (ConstantTimeEquals(PasswordVerifier(kek), w.Verifier)) return new Unlocked(OpenWrapped(w, kek, WrapAad), null);
+            if (!ConstantTimeEquals(PasswordVerifier(kek, LegacyVerifierLabel), w.Verifier)) throw new VaultException(VaultException.Reason.WrongPassword);
+            var key = OpenWrapped(w, kek, LegacyWrapAad);
+            var upgraded = new WrappedKey { Version = w.Version, Salt = w.Salt, Iterations = w.Iterations, Wrapped = Wrap(key, kek), Verifier = PasswordVerifier(kek) };
+            return new Unlocked(key, upgraded);
         }
         finally { CryptographicOperations.ZeroMemory(kek); }
+    }
+
+    private static byte[] OpenWrapped(WrappedKey w, byte[] kek, byte[] aad)
+    {
+        byte[] raw;
+        try { raw = Open(w.Wrapped, kek, aad); }
+        catch (VaultException e) when (e.Kind == VaultException.Reason.InvalidCiphertext) { throw new VaultException(VaultException.Reason.WrongPassword); }
+        if (raw.Length != KeyByteCount) throw new VaultException(VaultException.Reason.InvalidKey);
+        return raw;
     }
 
     // AAD helpers (used by ClipStore) — identical strings to the macOS app.

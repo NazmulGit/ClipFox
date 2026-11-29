@@ -146,7 +146,7 @@ extension QuickPasteController {
             $0.globalMoveToGroupShortcut = false
         }
         refreshLocalShortcuts()
-        NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil)
+        NotificationCenter.default.post(name: .hotkeysChanged, object: nil)
     }
 
     func removeQuickPasteText() {
@@ -201,7 +201,7 @@ extension QuickPasteController {
 
     func newGroup(fromSelection: Bool) {
         let ids = fromSelection ? selectedIDs : []
-        let parent = currentGroupID ?? Ditto.topLevelParent
+        let parent = currentGroupID ?? ClipConstants.topLevelParent
         let create: (String) -> Void = { [weak self] name in
             guard let self else { return }
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -246,7 +246,7 @@ extension QuickPasteController {
         guard !filtered.isEmpty else { return }
         do {
             if copy { _ = try store.copyClips(ids: filtered, toGroup: gid) } else { try store.move(ids: filtered, toGroup: gid) }
-            let name = gid == Ditto.topLevelParent ? "top level" : "“\((try? store.clip(id: gid))?.text ?? "group")”"
+            let name = gid == ClipConstants.topLevelParent ? "top level" : "“\((try? store.clip(id: gid))?.text ?? "group")”"
             state.message("\(copy ? "Copied" : "Moved") \(filtered.count) item(s) to \(name)")
         } catch {
             state.message("Couldn’t \(copy ? "copy" : "move"): \(error.localizedDescription)")
@@ -419,14 +419,14 @@ extension QuickPasteController {
         }
         if hadShortcuts {
             refreshLocalShortcuts()
-            NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil)
+            NotificationCenter.default.post(name: .hotkeysChanged, object: nil)
         }
     }
 
     // MARK: Window-level settings
 
     private func settingsChanged() {
-        NotificationCenter.default.post(name: .dittoSettingsChanged, object: nil)
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
     }
 
     func toggleAlwaysOnTop() {
@@ -471,8 +471,8 @@ extension QuickPasteController {
         return f.string(from: Date())
     }
 
-    private var dittoClipsType: UTType { UTType(filenameExtension: ImportExport.fileExtension) ?? .data }
-    /// `.clipfox` plus DittoMac's `.dittoclips`.
+    private var clipFoxFileType: UTType { UTType(filenameExtension: ImportExport.fileExtension) ?? .data }
+    /// File types Import Clips accepts (`.clipfox`).
     private var importableClipsTypes: [UTType] {
         ImportExport.importFileExtensions.compactMap { UTType(filenameExtension: $0) }.ifEmpty([.data])
     }
@@ -534,8 +534,8 @@ extension QuickPasteController {
 
     func importWindowsDatabase() {
         let p = NSOpenPanel()
-        p.title = "Import Windows Ditto Database"
-        p.message = "Choose a Ditto.db file copied from Windows Ditto."
+        p.title = "Import Windows History"
+        p.message = "Choose a ClipFox.db file copied from ClipFox for Windows (%APPDATA%\\ClipFox). Locked notes are skipped."
         p.canChooseFiles = true
         p.canChooseDirectories = false
         p.allowsMultipleSelection = false
@@ -557,10 +557,10 @@ extension QuickPasteController {
 
     private func importFile(_ url: URL, windows: Bool) {
         do {
-            let r = windows ? try ImportExport.importWindowsDitto(from: url, into: store)
+            let r = windows ? try ImportExport.importWindowsDatabase(from: url, into: store)
                             : try ImportExport.importClips(from: url, into: store)
             state.clipsChanged()
-            NotificationCenter.default.post(name: .dittoHotkeysChanged, object: nil)
+            NotificationCenter.default.post(name: .hotkeysChanged, object: nil)
             reloadSidebar()
             state.message("Imported \(r.clipsImported) clip(s), \(r.groupsCreated) group(s); \(r.duplicates) duplicate(s), \(r.skipped) skipped")
         } catch {
@@ -585,7 +585,7 @@ extension QuickPasteController {
         guard !ids.isEmpty else { return }
         let p = NSSavePanel()
         p.title = "Export Clips"
-        p.allowedContentTypes = [dittoClipsType]
+        p.allowedContentTypes = [clipFoxFileType]
         p.nameFieldStringValue = "Clips-\(Self.stamp()).\(ImportExport.fileExtension)"
         p.canCreateDirectories = true
         guard p.runModal() == .OK, let url = p.url else { return }

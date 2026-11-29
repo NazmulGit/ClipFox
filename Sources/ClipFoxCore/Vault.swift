@@ -2,8 +2,10 @@
 //
 //  - Data key: random 256-bit AES key. Every locked blob is AES-256-GCM sealed under it (combined
 //    representation: 12-byte nonce ‖ ciphertext ‖ 16-byte tag) with AAD that binds the blob to its row.
-//  - Password method: the data key is wrapped (AES-GCM, AAD "DittoMac vault wrap v1") under a KEK derived
-//    from the user's ClipFox password with PBKDF2-HMAC-SHA256 (600 000 iterations by default).
+//  - Password method: the data key is wrapped (AES-GCM, AAD "ClipFox vault wrap v1") under a KEK derived
+//    from the user's ClipFox password with PBKDF2-HMAC-SHA256 (600 000 iterations by default). Keys wrapped by
+//    earlier versions (previous labels, `LegacyNames`) still unlock; `unlock` returns them re-wrapped with the
+//    current labels so the caller can store the upgrade.
 //  - Nothing here logs, prints or persists secrets. See docs/kb/vault.md.
 
 import Foundation
@@ -55,10 +57,12 @@ public enum Vault {
     public static let minPasswordLength = 8
     /// AES-GCM combined-representation overhead (nonce + tag).
     public static let sealOverhead = 12 + 16
-    // The "DittoMac" labels date from the app's former name; they are bound into existing wrapped keys and verifiers,
-    // so they must stay exactly as they are or locked notes could no longer be unlocked.
-    public static let wrapAAD = Data("DittoMac vault wrap v1".utf8)
-    static let verifierLabel = Data("DittoMac vault verifier v1".utf8)
+    /// AAD of the wrapped data key and HMAC label of the password verifier, bound into every key wrapped by `wrap`.
+    public static let wrapAAD = Data("ClipFox vault wrap v1".utf8)
+    static let verifierLabel = Data("ClipFox vault verifier v1".utf8)
+    /// Labels of keys wrapped by earlier versions; accepted by `unlock` only to upgrade such keys.
+    static let legacyWrapAAD = Data(LegacyNames.vaultWrapLabel.utf8)
+    static let legacyVerifierLabel = Data(LegacyNames.vaultVerifierLabel.utf8)
 
     // MARK: keys & randomness
 
@@ -145,7 +149,11 @@ public enum Vault {
     /// HMAC-SHA256(KEK, label). Lets unlock reject a wrong password before attempting AES-GCM and
     /// distinguish "wrong password" from "damaged blob". Reveals nothing beyond what the GCM tag does.
     public static func passwordVerifier(kek: SymmetricKey) -> Data {
-        Data(HMAC<SHA256>.authenticationCode(for: verifierLabel, using: kek))
+        passwordVerifier(kek: kek, label: verifierLabel)
+    }
+
+    static func passwordVerifier(kek: SymmetricKey, label: Data) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: label, using: kek))
     }
 
     public static func constantTimeEqual(_ a: Data, _ b: Data) -> Bool {
@@ -191,15 +199,46 @@ public enum Vault {
     }
 
     public static func unwrap(_ w: WrappedKey, password: String) throws -> SymmetricKey {
-        try unwrap(w, password: password, minimumIterations: iterationRange.lowerBound)
+        try unlock(w, password: password).key
     }
 
     static func unwrap(_ w: WrappedKey, password: String, minimumIterations: Int) throws -> SymmetricKey {
+        try unlock(w, password: password, minimumIterations: minimumIterations).key
+    }
+
+    /// Result of `unlock`: the data key, plus — when `w` was wrapped by an earlier version with the previous labels —
+    /// the same key re-wrapped with the current labels, which the caller should store right away.
+    public struct Unlocked {
+        public var key: SymmetricKey
+        public var upgraded: WrappedKey?
+    }
+
+    /// Checks `password` and unwraps the data key. The current labels are tried first; if the verifier does not
+    /// match, the previous labels are tried with the same KEK (no second PBKDF2 run). A key opened with the previous
+    /// labels is returned together with an upgraded `WrappedKey` (same salt, iterations and KEK; fresh nonce).
+    public static func unlock(_ w: WrappedKey, password: String) throws -> Unlocked {
+        try unlock(w, password: password, minimumIterations: iterationRange.lowerBound)
+    }
+
+    static func unlock(_ w: WrappedKey, password: String, minimumIterations: Int) throws -> Unlocked {
         guard w.version == 1 else { throw VaultError.unsupportedVersion }
         let kek = try deriveKey(password: password, salt: w.salt, iterations: w.iterations, minimumIterations: minimumIterations)
-        guard constantTimeEqual(passwordVerifier(kek: kek), w.verifier) else { throw VaultError.wrongPassword }
+        if constantTimeEqual(passwordVerifier(kek: kek, label: verifierLabel), w.verifier) {
+            return Unlocked(key: try openWrapped(w, kek: kek, aad: wrapAAD), upgraded: nil)
+        }
+        guard constantTimeEqual(passwordVerifier(kek: kek, label: legacyVerifierLabel), w.verifier) else {
+            throw VaultError.wrongPassword
+        }
+        let dataKey = try openWrapped(w, kek: kek, aad: legacyWrapAAD)
+        let upgraded = WrappedKey(version: w.version, salt: w.salt, iterations: w.iterations,
+                                  wrapped: try seal(keyData(dataKey), key: kek, aad: wrapAAD),
+                                  verifier: passwordVerifier(kek: kek, label: verifierLabel))
+        return Unlocked(key: dataKey, upgraded: upgraded)
+    }
+
+    private static func openWrapped(_ w: WrappedKey, kek: SymmetricKey, aad: Data) throws -> SymmetricKey {
         let raw: Data
-        do { raw = try open(w.wrapped, key: kek, aad: wrapAAD) } catch { throw VaultError.wrongPassword }
+        do { raw = try open(w.wrapped, key: kek, aad: aad) } catch { throw VaultError.wrongPassword }
         return try key(from: raw)
     }
 

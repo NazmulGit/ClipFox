@@ -208,7 +208,7 @@ final class PasteService: PasteServicing {
         pb.clearContents()
         let items = PasteContent.pasteboardItems(for: formats)
         for it in items {
-            it.setData(Data(), forType: dittoInternalPasteboardType)
+            it.setData(Data(), forType: clipFoxInternalPasteboardType)
             if concealWrites { it.setData(Data(), forType: concealedPasteboardType) }
         }
         pb.writeObjects(items)
@@ -316,7 +316,7 @@ final class PasteService: PasteServicing {
         }
         guard !items.isEmpty else { return }
         pb.clearContents()
-        items[0].setData(Data(), forType: dittoInternalPasteboardType)
+        items[0].setData(Data(), forType: clipFoxInternalPasteboardType)
         pb.writeObjects(items)
         state.monitor?.ignoreChangeCount(pb.changeCount)
     }

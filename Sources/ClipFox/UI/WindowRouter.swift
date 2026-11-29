@@ -23,7 +23,7 @@ final class WindowRouter: WindowRouting {
 
     init(state: AppState) {
         self.state = state
-        vaultObserver = NotificationCenter.default.addObserver(forName: .dittoVaultChanged, object: nil, queue: .main) { [weak self] _ in
+        vaultObserver = NotificationCenter.default.addObserver(forName: .vaultChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.closeLockedContentIfLocked() }
         }
     }

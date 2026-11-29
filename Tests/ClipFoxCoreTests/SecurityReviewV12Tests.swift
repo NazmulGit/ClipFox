@@ -40,7 +40,7 @@ private func add(_ s: ClipStore, _ formats: [ClipFormat], _ desc: String) throws
     // S7: file-reference pasteboard types are neither exported nor imported.
     @Test func syncDropsFileReferenceTypes() throws {
         let o = SyncOptions()
-        for t in ["NSFilenamesPboardType", ClipUTI.fileURL, "com.apple.pasteboard.promised-file-url", "org.dittomac.internal", "org.clipfox.internal"] {
+        for t in ["NSFilenamesPboardType", ClipUTI.fileURL, "com.apple.pasteboard.promised-file-url", "org.clipfox.internal"] {
             #expect(!SyncEngine.includes(type: t, size: 10, o))
         }
         #expect(SyncEngine.includes(type: ClipUTI.plainText, size: 10, o))

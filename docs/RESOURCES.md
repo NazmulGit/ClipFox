@@ -1,13 +1,5 @@
 # Resources
 
-## Upstream
-- Ditto repository: https://github.com/sabrogden/Ditto (GPL-3.0)
-- Ported release: https://github.com/sabrogden/Ditto/releases/tag/3.25.113.0 (2025-09-27)
-- Ditto wiki: https://github.com/sabrogden/Ditto/wiki
-- Key upstream files studied: `src/ActionEnums.cpp`, `src/Options.cpp`, `src/QPasteWnd.cpp`, `src/Clip.cpp`,
-  `src/DatabaseUtilities.cpp`, `src/OleClipSource.cpp`, `src/FormatSQL.cpp`, `src/Server.cpp`, `src/Client.cpp`,
-  `EncryptDecrypt/Encryption.cpp`, `src/Theme.cpp`, `Debug/Themes/*.xml`, `Debug/Language/*.xml`
-
 ## Apple platform
 - NSPasteboard: https://developer.apple.com/documentation/appkit/nspasteboard
 - Transient/concealed pasteboard markers: http://nspasteboard.org
@@ -17,18 +9,29 @@
 - SMAppService (launch at login): https://developer.apple.com/documentation/servicemanagement/smappservice
 - Network.framework: https://developer.apple.com/documentation/network
 - CryptoKit: https://developer.apple.com/documentation/cryptokit
+- Keychain services: https://developer.apple.com/documentation/security/keychain_services
+- LocalAuthentication: https://developer.apple.com/documentation/localauthentication
+- ScreenCaptureKit / CoreGraphics capture: https://developer.apple.com/documentation/screencapturekit
 - CoreImage QR: `CIQRCodeGenerator`
 - Hardened runtime: https://developer.apple.com/documentation/security/hardened_runtime
+
+## Windows / .NET (ClipFox for Windows)
+- .NET SDK: https://dotnet.microsoft.com/download
+- WPF: https://learn.microsoft.com/dotnet/desktop/wpf/
+- Clipboard formats (`CF_UNICODETEXT`, `CF_TEXT`, HTML Format): https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats
+- Inno Setup 6 (installers): https://jrsoftware.org/isinfo.php
 
 ## Tooling
 - SwiftPM universal builds: `swift build -c release --arch arm64 --arch x86_64`
 - swift-testing: https://github.com/swiftlang/swift-testing
+- SQLite: https://www.sqlite.org/docs.html
 - `hdiutil`, `iconutil`, `sips`, `codesign`, `lipo` (macOS built-ins)
 
 ## Knowledge base (this repo)
 - `docs/ARCHITECTURE.md`: modules and API contract
-- `docs/FEATURES.md`: parity matrix
-- `docs/PLAN.md`: decisions and phases
+- `docs/FEATURES.md`: feature reference
+- `docs/PLAN.md`: decisions and roadmap
 - `docs/RELEASE.md`: release process
 - `docs/kb/data-model.md`, `docs/kb/macos-platform.md`, `docs/kb/themes.md`, `docs/kb/friends-protocol.md`,
-  `docs/kb/security-review-upstream.md`
+  `docs/kb/vault.md`, `docs/kb/sync.md`, `docs/kb/security-review-2.0.md`, `docs/kb/security-review-v12.md`
+- `windows/README.md`, `windows/docs/CORE_API.md`: ClipFox for Windows

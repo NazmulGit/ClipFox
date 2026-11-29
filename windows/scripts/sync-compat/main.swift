@@ -1,5 +1,5 @@
 // Cross-platform .dmsync compatibility harness. Compiled together with the macOS SyncEngine and its dependencies
-// (Sources/ClipFoxCore or Sources/DittoCore) by windows/scripts/verify-sync-compat.sh.
+// (Sources/ClipFoxCore) by windows/scripts/verify-sync-compat.sh.
 //
 //   harness generate <out-dir>                 writes mac-snapshot.dmsync + mac-snapshot.json (the expected decode)
 //   harness verify <file.dmsync> <expected.json> decodes a file (e.g. the C#-produced win-snapshot.dmsync) with the
@@ -36,7 +36,7 @@ func macSnapshot() -> SyncSnapshot {
     let hello = "Hello from macOS 👋 — ünïcödé ½ “quotes” </script>"
     var longText = ""
     var s: UInt64 = 7
-    let words = ["clip", "fox", "sync", "Ditto", "Mac", "Windows", "paste", "board", "history", "vault", "über", "日本語"]
+    let words = ["clip", "fox", "sync", "notes", "Mac", "Windows", "paste", "board", "history", "vault", "über", "日本語"]
     while longText.utf8.count < 60_000 {
         s = s &* 6364136223846793005 &+ 1442695040888963407
         longText += words[Int(s >> 59) % words.count] + ((s >> 20) % 7 == 0 ? "\n" : " ")

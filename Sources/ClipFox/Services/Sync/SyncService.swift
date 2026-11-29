@@ -9,7 +9,7 @@ import ClipFoxCore
 
 extension Notification.Name {
     /// Posted (main thread) when SyncService's status, device list or last-sync time changed.
-    static let dittoSyncStatusChanged = Notification.Name("io.github.clipfox.syncStatusChanged")
+    static let syncStatusChanged = Notification.Name("io.github.clipfox.syncStatusChanged")
 }
 
 @MainActor
@@ -40,7 +40,7 @@ final class SyncService: SyncServicing {
         let dir: URL? = state.store.path == ":memory:" || state.store.path.isEmpty
             ? nil : URL(fileURLWithPath: state.store.path).deletingLastPathComponent()
         engine = SyncEngine(store: state.store, stateDirectory: dir, deviceID: state.settings.syncDeviceID)
-        observer = NotificationCenter.default.addObserver(forName: .dittoClipsChanged, object: nil, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: .clipsChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.localClipsChanged() }
         }
     }
@@ -92,7 +92,7 @@ final class SyncService: SyncServicing {
         return f
     }()
 
-    private func publish() { NotificationCenter.default.post(name: .dittoSyncStatusChanged, object: nil) }
+    private func publish() { NotificationCenter.default.post(name: .syncStatusChanged, object: nil) }
 
     // MARK: SyncServicing
 
@@ -210,7 +210,7 @@ final class SyncService: SyncServicing {
         if let b = r.backupFile { parts.append("backup \(b) written") }
         if let w = r.warnings.first { parts.append(w) }
         lastMessage = parts.isEmpty ? nil : parts.joined(separator: " · ")
-        if r.merge.imported > 0 || r.merge.groupsCreated > 0 { NotificationCenter.default.post(name: .dittoClipsChanged, object: nil) }
+        if r.merge.imported > 0 || r.merge.groupsCreated > 0 { NotificationCenter.default.post(name: .clipsChanged, object: nil) }
         publish()
         if let q = queued {
             queued = nil
@@ -229,7 +229,7 @@ final class SyncService: SyncServicing {
             let result = Result { try engine.restore(from: url, passphrase: pass) }
             Task { @MainActor in
                 if case .success(let m) = result, m.imported > 0 || m.groupsCreated > 0 {
-                    NotificationCenter.default.post(name: .dittoClipsChanged, object: nil)
+                    NotificationCenter.default.post(name: .clipsChanged, object: nil)
                 }
                 self?.publish()
                 completion(result)

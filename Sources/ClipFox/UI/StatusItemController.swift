@@ -15,10 +15,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshIcon), name: .dittoConnectionChanged, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .dittoSettingsChanged, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshIcon), name: .dittoMenuBarBadgeChanged, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(clipsChanged), name: .dittoClipsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshIcon), name: .connectionChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .settingsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshIcon), name: .menuBarBadgeChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(clipsChanged), name: .clipsChanged, object: nil)
         applyVisibility()
     }
 

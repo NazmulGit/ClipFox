@@ -60,10 +60,10 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
         p.delegate = self
         p.keyHandler = { [weak self] e in self?.handleKey(e) ?? false }
         buildUI()
-        observer = NotificationCenter.default.addObserver(forName: .dittoClipsChanged, object: nil, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: .clipsChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshIfVisible() }
         }
-        vaultObserver = NotificationCenter.default.addObserver(forName: .dittoVaultChanged, object: nil, queue: .main) { [weak self] _ in
+        vaultObserver = NotificationCenter.default.addObserver(forName: .vaultChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.closeIfLockedNote() }
         }
     }
@@ -303,7 +303,7 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
     @objc private func wrapToggled() {
         state.settings.wrapDescriptionText = wrapCheck.state == .on
         applyWrap()
-        NotificationCenter.default.post(name: .dittoSettingsChanged, object: nil)
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
     }
     @objc private func monoToggled() { render() }
     @objc private func topToggled() {

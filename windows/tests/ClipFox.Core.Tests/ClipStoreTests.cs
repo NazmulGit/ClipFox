@@ -8,6 +8,34 @@ namespace ClipFox.Core.Tests;
 
 public class ClipStoreTests
 {
+    [Fact]
+    public void NoteMarkersFromBeforeTheRenameAreUpgradedOnOpen()
+    {
+        var dir = TempDir();
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "notes.db");
+        try
+        {
+            long id;
+            using (var s = new ClipStore(path))
+            {
+                id = s.AddClip([Text("a note")], "a note", LegacyNames.NoteSourceApp).Id;
+                s.AddClip([Text("other")], "other", "notepad.exe");
+            }
+            using (var s = new ClipStore(path))
+            {
+                Assert.Equal(StickyNoteMarker.SourceApp, s.Clip(id)!.SourceApp);
+                Assert.Equal(0, s.UpgradeLegacyNoteMarkers());
+                Assert.Contains(s.Clips(new ClipFilter { Limit = 0 }), c => c.SourceApp == "notepad.exe");
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     // MARK: dedupe
 
     [Fact]
@@ -76,7 +104,7 @@ public class ClipStoreTests
         var c = s.Clip(id)!;
         Assert.Equal("hello", c.Text);
         Assert.Equal("test", c.SourceApp);
-        Assert.Equal(Ditto.TopLevelParent, c.ParentId);
+        Assert.Equal(ClipConstants.TopLevelParent, c.ParentId);
         Assert.False(c.IsSticky);
         Assert.False(c.WasPasted);
         Assert.Equal(c.ClipOrder, c.ClipGroupOrder);
@@ -138,7 +166,7 @@ public class ClipStoreTests
         s.MakeTopSticky(b, false);
         Assert.Equal(["b", "a", "c"], Texts(s));
         s.RemoveSticky(b);
-        Assert.Equal(Ditto.StickySentinel, s.Clip(b)!.StickyClipOrder);
+        Assert.Equal(ClipConstants.StickySentinel, s.Clip(b)!.StickyClipOrder);
         Assert.Equal(["a", "c", "b"], Texts(s));
         Add(s, "d", options: new AddOptions { ReplaceTopSticky = true });
         Assert.False(s.Clip(a)!.IsSticky);
@@ -173,8 +201,8 @@ public class ClipStoreTests
         var x = Add(s, "x", g); var y = Add(s, "y", g);
         s.MakeTopSticky(x, true);
         s.ReplaceTopSticky(y, true);
-        Assert.Equal(Ditto.StickySentinel, s.Clip(x)!.StickyClipGroupOrder);
-        Assert.NotEqual(Ditto.StickySentinel, s.Clip(y)!.StickyClipGroupOrder);
+        Assert.Equal(ClipConstants.StickySentinel, s.Clip(x)!.StickyClipGroupOrder);
+        Assert.NotEqual(ClipConstants.StickySentinel, s.Clip(y)!.StickyClipGroupOrder);
     }
 
     [Fact]
@@ -343,7 +371,7 @@ public class ClipStoreTests
     public void SourcesUseBoundParametersOnly()
     {
         var dir = Path.Combine(TestUtil.FixturesDir, "..", "..", "..", "src", "ClipFox.Core");
-        var files = new[] { "Store/ClipStore.cs", "Store/SearchQuery.cs", "Store/SqliteDb.cs", "Import/WindowsDittoImport.cs" };
+        var files = new[] { "Store/ClipStore.cs", "Store/SearchQuery.cs", "Store/SqliteDb.cs", "Import/HistoryImport.cs" };
         var keywords = new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "WHERE", "LIKE", "REGEXP", "GLOB", "ORDER BY" };
         foreach (var file in files)
         {

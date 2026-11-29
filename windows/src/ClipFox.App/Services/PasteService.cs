@@ -156,7 +156,7 @@ internal sealed class PasteService : IPasteService
                 foreach (var id in idsCopy) AppServices.Store.MarkPasted(id, moveToTop);
                 if (saveMulti && joined is not null)
                     AppServices.Store.AddClip(new[] { new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(joined)) },
-                        ClipboardMonitor.Describe(joined, null, null, s.DescTextSize), "", Ditto.TopLevelParent,
+                        ClipboardMonitor.Describe(joined, null, null, s.DescTextSize), "", ClipConstants.TopLevelParent,
                         new AddOptions { AllowDuplicates = true });
             }
             catch (Exception ex) { Log.Error("MarkPasted failed", ex); }

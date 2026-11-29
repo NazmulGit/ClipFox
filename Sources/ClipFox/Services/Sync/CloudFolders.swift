@@ -58,7 +58,7 @@ enum CloudFolders {
     static func chooseFolder(completion: @escaping (URL?) -> Void) {
         let p = NSOpenPanel()
         p.title = "Choose a folder your cloud app syncs"
-        p.message = "ClipFox creates a “\(SyncFolder.directoryName)” folder inside it (or keeps using an existing “\(SyncFolder.legacyDirectoryName)” folder) and stores only encrypted files there."
+        p.message = "ClipFox creates a “\(SyncFolder.directoryName)” folder inside it and stores only encrypted files there."
         p.prompt = "Choose"
         p.canChooseFiles = false
         p.canChooseDirectories = true

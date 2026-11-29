@@ -124,10 +124,10 @@ final class StickyNoteWindowController: NSWindowController, NSWindowDelegate, NS
         applyFloating()
 
         let nc = NotificationCenter.default
-        observers.append(nc.addObserver(forName: .dittoVaultChanged, object: nil, queue: .main) { [weak self] _ in
+        observers.append(nc.addObserver(forName: .vaultChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.vaultChanged() }
         })
-        observers.append(nc.addObserver(forName: .dittoClipsChanged, object: nil, queue: .main) { [weak self] _ in
+        observers.append(nc.addObserver(forName: .clipsChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadFromStore(force: false) }
         })
         root.onAppearanceChange = { [weak self] in self?.applyColors() }

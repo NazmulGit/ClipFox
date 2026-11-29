@@ -53,12 +53,33 @@ private func sampleClip() -> FriendsClip {
 
     @Test func helloSizeAndVersion() throws {
         let h = FriendsSession(role: .client, key: testKey, deviceName: "Alice").makeHello()
-        #expect(h[4] == 2)
+        #expect(h[4] == 3)
         #expect(h.count == 4 + 1 + 32 + 32 + 1 + 5 + 32)
         let maxH = FriendsSession(role: .client, key: testKey, deviceName: String(repeating: "x", count: 200)).makeHello()
         #expect(maxH.count == FriendsProtocol.maxHelloBytes)
         #expect(try FriendsHello.totalLength(prefix: maxH) == FriendsProtocol.maxHelloBytes)
         #expect(FriendsProtocol.maxHelloBytes == 166)
+    }
+
+    @Test func protocolIsVersion3WithClipFoxLabels() {
+        #expect(FriendsProtocol.version == 3)
+        #expect(FriendsProtocol.appSalt == Data("ClipFox-Friends-v3".utf8))
+        #expect(FriendsProtocol.bonjourServiceType == "_clipfox._tcp")
+        let c = FriendsSession(role: .client, key: testKey, deviceName: "A")
+        #expect(c.makeHello()[4] == 3)
+    }
+
+    @Test func v2HelloRejected() throws {
+        // A well-formed Hello whose version byte says 2 (the previous protocol) is refused before any MAC check.
+        let c = FriendsSession(role: .client, key: testKey, deviceName: "Old-Mac")
+        var v2 = c.makeHello()
+        v2[v2.startIndex + 4] = 2
+        #expect(throws: FriendsError.unsupportedVersion) { try FriendsHello.totalLength(prefix: v2.prefix(5)) }
+        #expect(throws: FriendsError.unsupportedVersion) { try FriendsHello.decode(v2) }
+        let s = FriendsSession(role: .server, key: testKey, deviceName: "B")
+        _ = s.makeHello()
+        #expect(throws: FriendsError.unsupportedVersion) { try s.receiveHello(v2) }
+        #expect(!s.isEstablished)
     }
 
     @Test func makeHelloIsStableWithinSession() throws {
@@ -101,7 +122,7 @@ private func sampleClip() -> FriendsClip {
     }
 
     @Test func sessionKeysNotDerivableFromPassphraseAlone() throws {
-        // A v1-style derivation from the long-term key + nonces must not reproduce the v2 keys.
+        // A derivation from the long-term key + nonces alone (no DH share) must not reproduce the session keys.
         let c = FriendsSession(role: .client, key: testKey, deviceName: "A")
         let s = FriendsSession(role: .server, key: testKey, deviceName: "B")
         let ch = c.makeHello(), sh = s.makeHello()
@@ -109,7 +130,7 @@ private func sampleClip() -> FriendsClip {
         let cn = try FriendsHello.decode(ch).nonce, sn = try FriendsHello.decode(sh).nonce
         let cp = try FriendsHello.decode(ch).ephemeralPublicKey, sp = try FriendsHello.decode(sh).ephemeralPublicKey
         for salt in [cn + sn, cn + sn + cp + sp] {
-            for info in ["DittoMac v1 c2s", "DittoMac v2 c2s"] {
+            for info in ["ClipFox v3 c2s", "ClipFox v3 s2c"] {
                 let guess = HKDF<SHA256>.deriveKey(inputKeyMaterial: testKey, salt: salt, info: Data(info.utf8), outputByteCount: 32)
                 #expect(guess.withUnsafeBytes { Data($0) } != c.sendKey!.withUnsafeBytes { Data($0) })
             }

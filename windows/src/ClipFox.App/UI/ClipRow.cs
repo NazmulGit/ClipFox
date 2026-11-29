@@ -12,7 +12,7 @@ internal sealed record ClipRowInfo(Clip Clip, bool HasImage, bool HasRich, bool 
 /// <summary>Quick Paste list row. Visibility properties are precomputed so the template needs no converters.</summary>
 internal sealed class ClipRow : INotifyPropertyChanged
 {
-    public const string NoteSourceApp = "io.github.dittomac.note";
+    public const string NoteSourceApp = StickyNoteMarker.SourceApp;
     public const string Glyph_Group = "\uE8B7", Glyph_Note = "\uE70B", Glyph_Lock = "\uE72E", Glyph_Pin = "\uE718",
         Glyph_File = "\uE8A5", Glyph_Rich = "\uE8D2", Glyph_Image = "\uEB9F", Glyph_History = "\uE81C";
 

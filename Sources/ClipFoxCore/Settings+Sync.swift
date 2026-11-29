@@ -22,7 +22,7 @@ extension Settings {
         get { syncBool("syncEnabled", false) }
         set { defaults.set(newValue, forKey: "syncEnabled") }
     }
-    /// The folder the user's cloud app syncs (ClipFox creates "ClipFox Sync" inside it, or keeps using an existing "DittoMac Sync").
+    /// The folder the user's cloud app syncs (ClipFox keeps its files in a "ClipFox Sync" folder inside it).
     public var syncFolderPath: String {
         get { defaults.string(forKey: "syncFolderPath") ?? "" }
         set { defaults.set(newValue, forKey: "syncFolderPath") }

@@ -29,8 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // First launch after the rename: move DittoMac's folder and copy its preferences (once, never destructive).
-        guard DittoMacMigrator.runIfNeeded(defaults: settings.defaults) else {
+        // One-time hand-over from the previous version: move its data folder and copy its preferences (never destructive).
+        guard LegacyMigrator.runIfNeeded(defaults: settings.defaults) else {
             NSApp.terminate(nil)
             return
         }
@@ -38,14 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppearanceManager.apply(settings)
 
         let store: ClipStore
+        let dbURL = Self.databaseURL()
         do {
-            store = try ClipStore(path: Self.databaseURL().path)
+            store = try ClipStore(path: dbURL.path)
         } catch {
             NSApp.activate(ignoringOtherApps: true)
             let a = NSAlert()
             a.alertStyle = .critical
             a.messageText = "ClipFox couldn’t open its database"
-            a.informativeText = "\(Self.databaseURL().path)\n\n\(error.localizedDescription)"
+            a.informativeText = "\(dbURL.path)\n\n\(error.localizedDescription)"
             a.addButton(withTitle: "Quit")
             a.runModal()
             NSApp.terminate(nil)
@@ -83,8 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         StickyNoteCenter.shared.restore(state: state)
 
         let nc = NotificationCenter.default
-        nc.addObserver(self, selector: #selector(hotkeysChanged), name: .dittoHotkeysChanged, object: nil)
-        nc.addObserver(self, selector: #selector(settingsChanged), name: .dittoSettingsChanged, object: nil)
+        nc.addObserver(self, selector: #selector(hotkeysChanged), name: .hotkeysChanged, object: nil)
+        nc.addObserver(self, selector: #selector(settingsChanged), name: .settingsChanged, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(otherInstanceLaunched),
                                                             name: Self.activateNotification, object: nil)
 
@@ -116,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func databaseURL() -> URL {
         let dir = AppIdentity.supportDirectory()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        return dir.appendingPathComponent(AppIdentity.databaseFileName)
+        return LegacyMigrator.databaseURL(in: dir)   // renames the file used by earlier versions, once
     }
 
     // MARK: Single instance
@@ -343,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: First run
 
     private func firstRunChecks() {
-        if let notice = DittoMacMigrator.notice { state.message(notice) }
+        if let notice = LegacyMigrator.notice { state.message(notice) }
         let introKey = "accessibilityIntroShown"
         if !paste.isAccessibilityTrusted(prompt: false) {
             if !settings.defaults.bool(forKey: introKey) {

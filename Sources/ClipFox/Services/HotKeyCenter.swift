@@ -6,7 +6,7 @@ import ClipFoxCore
 
 /// Carbon event callback. Hot key events are delivered on the main thread; we hop through the main queue
 /// so handlers never run re-entrantly inside the Carbon dispatcher.
-private func dittoHotKeyEventHandler(_ next: EventHandlerCallRef?, _ event: EventRef?, _ userData: UnsafeMutableRawPointer?) -> OSStatus {
+private func clipFoxHotKeyEventHandler(_ next: EventHandlerCallRef?, _ event: EventRef?, _ userData: UnsafeMutableRawPointer?) -> OSStatus {
     guard let event else { return OSStatus(eventNotHandledErr) }
     var hkID = EventHotKeyID()
     let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
@@ -54,7 +54,7 @@ final class HotKeyCenter: HotKeyRegistering {
 
     private func installHandler() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), dittoHotKeyEventHandler, 1, &spec, nil, &eventHandler)
+        InstallEventHandler(GetApplicationEventTarget(), clipFoxHotKeyEventHandler, 1, &spec, nil, &eventHandler)
     }
 
     @discardableResult

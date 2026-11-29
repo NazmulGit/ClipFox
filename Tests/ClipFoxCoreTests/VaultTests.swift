@@ -243,7 +243,7 @@ private func strip(_ f: [ClipFormat]) -> [ClipFormat] { f.map { ClipFormat(type:
 
         // Group delete re-parents (doesn't delete) the locked child.
         try s.delete(ids: [group])
-        #expect(try s.clip(id: lockedChild)?.parentID == Ditto.topLevelParent)
+        #expect(try s.clip(id: lockedChild)?.parentID == ClipConstants.topLevelParent)
         #expect(try survivors() == lockedSet)
 
         // Retention by max entries and by expiry.
@@ -282,7 +282,7 @@ private func strip(_ f: [ClipFormat]) -> [ClipFormat] { f.map { ClipFormat(type:
         try add(s, "plain again")
         #expect(try s.deleteAll() >= 2)
         #expect(try survivors() == lockedSet)
-        #expect(try s.clip(id: lockedChild)?.parentID == Ditto.topLevelParent)
+        #expect(try s.clip(id: lockedChild)?.parentID == ClipConstants.topLevelParent)
         #expect(try s.count(ClipFilter()) == 2)
 
         // vacuum / maintenance
@@ -290,7 +290,7 @@ private func strip(_ f: [ClipFormat]) -> [ClipFormat] { f.map { ClipFormat(type:
         #expect(try survivors() == lockedSet)
 
         // copyClips skips locked
-        #expect(try s.copyClips(ids: [locked], toGroup: Ditto.topLevelParent).isEmpty)
+        #expect(try s.copyClips(ids: [locked], toGroup: ClipConstants.topLevelParent).isEmpty)
 
         // deleteLocked needs an unlocked session.
         #expect(throws: ClipStoreError.locked) { try s.deleteLocked(ids: [locked]) }
@@ -356,7 +356,7 @@ private func strip(_ f: [ClipFormat]) -> [ClipFormat] { f.map { ClipFormat(type:
         let key = Vault.newDataKey()
         s.vaultKey = key
         try s.lock(ids: [b])
-        let out = dir.appendingPathComponent("x.dittoclips")
+        let out = dir.appendingPathComponent("x.clipfox")
         #expect(try ImportExport.exportClips(ids: [a, b, g], from: s, to: out) == 2)
         _ = c
         let exported = try ClipStore(path: out.path)

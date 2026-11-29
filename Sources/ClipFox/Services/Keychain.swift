@@ -1,52 +1,87 @@
-// Keychain.swift — minimal generic-password wrapper. Values never logged.
+// Keychain.swift — generic-password wrapper for passphrases and upload secrets. Values never logged.
+// Items live under the service "io.github.clipfox"; items stored by earlier versions are copied over on first read
+// (`UpgradingKeychain`, ClipFoxCore — the legacy item is left in place).
 
+import ClipFoxCore
 import Foundation
 import Security
 
-enum Keychain {
-    /// Legacy identifier from when the app was called DittoMac, kept unchanged on purpose: the vault key, the wrapped
-    /// vault key, the sync and Friends passphrases and upload secrets are stored under it (and under
-    /// "io.github.dittomac.vault"). Renaming it would orphan those items and make locked notes unreadable.
-    static let service = "io.github.dittomac"
+/// SecItem-based `KeychainBackend` for the login Keychain (this device only, never synchronised).
+struct SecItemKeychainBackend: KeychainBackend {
+    /// kSecAttrAccessible value used for new and updated items.
+    let accessible: String
+    /// Optional kSecAttrLabel shown in Keychain Access.
+    let label: String?
 
-    struct KeychainError: Error, LocalizedError {
-        let status: OSStatus
-        var errorDescription: String? { "Keychain error \(status)" }
-    }
-
-    private static func baseQuery(_ account: String) -> [String: Any] {
+    private func baseQuery(_ service: String, _ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
 
-    static func set(_ value: String, account: String) throws {
-        let data = Data(value.utf8)
-        let query = baseQuery(account)
-        let update: [String: Any] = [kSecValueData as String: data,
-                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        var status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+    func read(service: String, account: String) -> KeychainReadResult {
+        var q = baseQuery(service, account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        switch status {
+        case errSecSuccess:
+            if let d = out as? Data { return .found(d) }
+            return .failed(errSecDecode)
+        case errSecItemNotFound: return .notFound
+        default: return .failed(status)
+        }
+    }
+
+    func write(_ data: Data, service: String, account: String) throws {
+        var attrs: [String: Any] = [kSecValueData as String: data,
+                                    kSecAttrAccessible as String: accessible,
+                                    kSecAttrSynchronizable as String: false]
+        if let label { attrs[kSecAttrLabel as String] = label }
+        var status = SecItemUpdate(baseQuery(service, account) as CFDictionary, attrs as CFDictionary)
         if status == errSecItemNotFound {
-            var add = query
-            add[kSecValueData as String] = data
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            var add = baseQuery(service, account)
+            add.merge(attrs) { $1 }
             status = SecItemAdd(add as CFDictionary, nil)
         }
-        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        guard status == errSecSuccess else { throw KeychainBackendError(status: status) }
+    }
+
+    func exists(service: String, account: String) -> Bool {
+        var q = baseQuery(service, account)
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess
+    }
+
+    func delete(service: String, account: String) {
+        SecItemDelete(baseQuery(service, account) as CFDictionary)
+    }
+}
+
+enum Keychain {
+    static let service = "io.github.clipfox"
+
+    /// The store used by the app. Replaceable for offscreen proofs (never the real Keychain in tests).
+    nonisolated(unsafe) static var store = UpgradingKeychain(
+        service: service, legacyService: LegacyNames.keychainService,
+        backend: SecItemKeychainBackend(accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String, label: nil),
+        markers: DefaultsKeychainUpgradeMarkers(defaults: Settings.shared.defaults),
+        onUpgrade: { account in NSLog("ClipFox: Keychain item %@ moved to the current service", account) })
+
+    static func set(_ value: String, account: String) throws {
+        try store.write(Data(value.utf8), account: account)
         setPresence(true, account: account)
     }
 
     static func get(account: String) -> String? {
-        var query = baseQuery(account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        store.get(account: account).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     static func delete(account: String) {
-        SecItemDelete(baseQuery(account) as CFDictionary)
+        store.delete(account: account)
         setPresence(false, account: account)
     }
 
@@ -60,13 +95,7 @@ enum Keychain {
     }
 
     /// Existence check that never fetches the secret (attributes only, so no Keychain access prompt).
-    static func exists(account: String) -> Bool {
-        var query = baseQuery(account)
-        query[kSecReturnAttributes as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        return SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess
-    }
+    static func exists(account: String) -> Bool { store.exists(account: account) }
 
     /// Cached `exists`: the Keychain is queried once per account and then only after `set` / `delete` (or
     /// `refreshPresence`). Safe to call from SwiftUI bodies on the main thread.

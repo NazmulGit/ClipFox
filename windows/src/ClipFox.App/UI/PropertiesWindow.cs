@@ -45,7 +45,7 @@ internal sealed class PropertiesWindow : Window
         _hotkey.RequireModifier = false;
         _global.IsChecked = clip.GlobalShortcut;
 
-        var groups = new List<GroupChoice> { new(Ditto.TopLevelParent, "(Top level)") };
+        var groups = new List<GroupChoice> { new(ClipConstants.TopLevelParent, "(Top level)") };
         try { groups.AddRange(AppServices.Store.Groups().Where(g => g.Id != id).OrderBy(g => g.Text).Select(g => new GroupChoice(g.Id, g.Text))); } catch { }
         _group.ItemsSource = groups;
         _group.SelectedItem = groups.FirstOrDefault(g => g.Id == clip.ParentId) ?? groups[0];

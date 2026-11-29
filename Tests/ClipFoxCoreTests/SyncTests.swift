@@ -211,13 +211,13 @@ private func sealRaw(_ compressed: Data, passphrase: String = pass, iterations: 
         #expect(bBeta.date == Date(timeIntervalSince1970: base + 200))
         let grp = try #require(try b.clip(id: bBeta.parentID))
         #expect(grp.isGroup && grp.text == "Work")
-        #expect(bBeta.stickyClipGroupOrder != Ditto.stickySentinel)
+        #expect(bBeta.stickyClipGroupOrder != ClipConstants.stickySentinel)
         let bGamma = try #require(all.first { $0.text == "gamma" })
         #expect(bGamma.dontAutoDelete && bGamma.quickPasteText == "qp")
         #expect(bGamma.shortcut == 0)                                            // shortcuts are never synced
         #expect(bGamma.date == Date(timeIntervalSince1970: base + 50))
         // chronological placement: delta (newest) stays above the imported older clips
-        let ordered = try b.clips(ClipFilter(limit: 0)).filter { $0.stickyClipOrder == Ditto.stickySentinel }
+        let ordered = try b.clips(ClipFilter(limit: 0)).filter { $0.stickyClipOrder == ClipConstants.stickySentinel }
             .sorted { $0.clipOrder > $1.clipOrder }.map(\.text)
         #expect(ordered.first == "delta")
 

@@ -83,6 +83,7 @@ public final class ClipStore: @unchecked Sendable {
         try db.exec("PRAGMA secure_delete = ON")
         if !isMemory { try db.exec("PRAGMA journal_mode = WAL") }
         try migrate()
+        try upgradeLegacyNoteMarkers()
         if !isMemory {
             for suffix in ["", "-wal", "-shm"] { chmod(path + suffix, 0o600) }
         }
@@ -147,6 +148,17 @@ public final class ClipStore: @unchecked Sendable {
             }
         }
         // Future migrations: `if version < 3 { ... PRAGMA user_version = 3 }`.
+    }
+
+    /// Gives sticky notes created by earlier versions (previous source-app marker) the current
+    /// `StickyNoteMarker.sourceApp`. Idempotent: runs on every open and changes nothing once done. Returns the number of
+    /// rows changed.
+    @discardableResult
+    public func upgradeLegacyNoteMarkers() throws -> Int {
+        try locked {
+            try db.run("UPDATE Main SET sourceApp = ? WHERE sourceApp = ?",
+                       [.text(StickyNoteMarker.sourceApp), .text(LegacyNames.stickyNoteSourceApp)])
+        }
     }
 
     private func hasColumn(mainTable: Bool, _ name: String) throws -> Bool {
@@ -365,14 +377,14 @@ public final class ClipStore: @unchecked Sendable {
         return try locked {
             try db.transaction {
                 let crc = CRC32.clipCRC(formats)
-                let topLevel = parentID == Ditto.topLevelParent
+                let topLevel = parentID == ClipConstants.topLevelParent
                 if topLevel {
                     var dupID: Int64?
                     if !options.allowDuplicates {
                         dupID = try db.scalarInt("""
                         SELECT lID FROM Main WHERE CRC = ? AND bIsGroup = 0 AND lParentID = ? AND isLocked = 0 \
                         ORDER BY clipOrder DESC LIMIT 1
-                        """, [.int(Int64(crc)), .int(Ditto.topLevelParent)])
+                        """, [.int(Int64(crc)), .int(ClipConstants.topLevelParent)])
                     } else if !options.allowBackToBackDuplicates {
                         let st = try db.prepare("SELECT lID, CRC, isLocked FROM Main WHERE bIsGroup = 0 ORDER BY lID DESC LIMIT 1")
                         if try st.step(), st.int64(2) == 0, Int32(truncatingIfNeeded: st.int64(1)) == crc { dupID = st.int64(0) }
@@ -398,16 +410,16 @@ public final class ClipStore: @unchecked Sendable {
     }
 
     private func applyStickyOptions(_ id: Int64, parent: Int64, _ o: AddOptions) throws {
-        let inGroup = parent != Ditto.topLevelParent
+        let inGroup = parent != ClipConstants.topLevelParent
         if o.replaceTopSticky {
             let top = try stickyExtreme(max: true, inGroup: inGroup, parent: parent, excluding: id)
             if let top {
                 if inGroup {
                     try db.run("UPDATE Main SET stickyClipGroupOrder = ? WHERE lParentID = ? AND stickyClipGroupOrder = ? AND lID <> ?",
-                               [.double(Ditto.stickySentinel), .int(parent), .double(top), .int(id)])
+                               [.double(ClipConstants.stickySentinel), .int(parent), .double(top), .int(id)])
                 } else {
                     try db.run("UPDATE Main SET stickyClipOrder = ? WHERE stickyClipOrder = ? AND lID <> ?",
-                               [.double(Ditto.stickySentinel), .double(top), .int(id)])
+                               [.double(ClipConstants.stickySentinel), .double(top), .int(id)])
                 }
             }
             try _makeSticky(id, top: true, inGroup: inGroup)
@@ -434,10 +446,10 @@ public final class ClipStore: @unchecked Sendable {
             binds.append(.int(parent))
         } else {
             var base = f.showAllClipsInMainList ? "(Main.bIsGroup = 0)" : "(Main.bIsGroup = 0 AND Main.lParentID = ?)"
-            if !f.showAllClipsInMainList { binds.append(.int(Ditto.topLevelParent)) }
+            if !f.showAllClipsInMainList { binds.append(.int(ClipConstants.topLevelParent)) }
             if f.showGroupsInMainList {
                 base += " OR (Main.bIsGroup = 1 AND Main.lParentID = ?)"
-                binds.append(.int(Ditto.topLevelParent))
+                binds.append(.int(ClipConstants.topLevelParent))
             }
             sql += " WHERE (" + base + ")"
         }
@@ -642,8 +654,8 @@ public final class ClipStore: @unchecked Sendable {
         for id in ids {
             if !includeLocked, try rowIsLocked(id) { continue }
             reparent.reset()
-            try reparent.bind(1, Ditto.topLevelParent)
-            try reparent.bind(2, Ditto.stickySentinel)
+            try reparent.bind(1, ClipConstants.topLevelParent)
+            try reparent.bind(2, ClipConstants.stickySentinel)
             try reparent.bind(3, id)
             try reparent.step()
             del.reset()
@@ -678,7 +690,7 @@ public final class ClipStore: @unchecked Sendable {
     private func isAncestor(_ ancestor: Int64, of id: Int64) throws -> Bool {
         var cur = id
         var seen = Set<Int64>()
-        while cur != Ditto.topLevelParent, cur > 0, !seen.contains(cur) {
+        while cur != ClipConstants.topLevelParent, cur > 0, !seen.contains(cur) {
             if cur == ancestor { return true }
             seen.insert(cur)
             guard let p = try db.scalarInt("SELECT lParentID FROM Main WHERE lID = ?", [.int(cur)]) else { break }
@@ -692,10 +704,10 @@ public final class ClipStore: @unchecked Sendable {
             try db.transaction {
                 for id in ids {
                     guard let c = try _clip(id) else { continue }
-                    if c.isGroup, groupID != Ditto.topLevelParent, try isAncestor(id, of: groupID) { continue }
-                    let order = groupID == Ditto.topLevelParent ? c.clipOrder : try maxGroupOrder(groupID) + 1
+                    if c.isGroup, groupID != ClipConstants.topLevelParent, try isAncestor(id, of: groupID) { continue }
+                    let order = groupID == ClipConstants.topLevelParent ? c.clipOrder : try maxGroupOrder(groupID) + 1
                     try db.run("UPDATE Main SET lParentID = ?, clipGroupOrder = ?, stickyClipGroupOrder = ? WHERE lID = ?",
-                               [.int(groupID), .double(order), .double(Ditto.stickySentinel), .int(id)])
+                               [.int(groupID), .double(order), .double(ClipConstants.stickySentinel), .int(id)])
                 }
             }
         }
@@ -710,9 +722,9 @@ public final class ClipStore: @unchecked Sendable {
                     let formats = try _formats(id)
                     c.parentID = groupID
                     c.clipOrder = try maxClipOrder() + 1
-                    c.clipGroupOrder = groupID == Ditto.topLevelParent ? c.clipOrder : try maxGroupOrder(groupID) + 1
-                    c.stickyClipOrder = Ditto.stickySentinel
-                    c.stickyClipGroupOrder = Ditto.stickySentinel
+                    c.clipGroupOrder = groupID == ClipConstants.topLevelParent ? c.clipOrder : try maxGroupOrder(groupID) + 1
+                    c.stickyClipOrder = ClipConstants.stickySentinel
+                    c.stickyClipGroupOrder = ClipConstants.stickySentinel
                     c.shortcut = 0
                     c.globalShortcut = false
                     let newID = try insertMain(c)
@@ -736,7 +748,7 @@ public final class ClipStore: @unchecked Sendable {
     private func _moveToTop(_ id: Int64) throws {
         guard let c = try _clip(id) else { return }
         try db.run("UPDATE Main SET clipOrder = ? WHERE lID = ?", [.double(try maxClipOrder() + 1), .int(id)])
-        if c.parentID != Ditto.topLevelParent {
+        if c.parentID != ClipConstants.topLevelParent {
             try db.run("UPDATE Main SET clipGroupOrder = ? WHERE lID = ?", [.double(try maxGroupOrder(c.parentID) + 1), .int(id)])
         }
     }
@@ -750,7 +762,7 @@ public final class ClipStore: @unchecked Sendable {
             try db.transaction {
                 guard let c = try _clip(id) else { return }
                 try db.run("UPDATE Main SET clipOrder = ? WHERE lID = ?", [.double(try minClipOrder() - 1), .int(id)])
-                if c.parentID != Ditto.topLevelParent {
+                if c.parentID != ClipConstants.topLevelParent {
                     try db.run("UPDATE Main SET clipGroupOrder = ? WHERE lID = ?", [.double(try minGroupOrder(c.parentID) - 1), .int(id)])
                 }
             }
@@ -768,17 +780,17 @@ public final class ClipStore: @unchecked Sendable {
 
     private func orderScope(for c: Clip, inGroup: Int64?) -> OrderScope {
         if let g = inGroup {
-            if c.stickyClipGroupOrder != Ditto.stickySentinel {
+            if c.stickyClipGroupOrder != ClipConstants.stickySentinel {
                 return OrderScope(column: "stickyClipGroupOrder", scopeWhere: "lParentID = ? AND stickyClipGroupOrder <> ?",
-                                  binds: [.int(g), .double(Ditto.stickySentinel)])
+                                  binds: [.int(g), .double(ClipConstants.stickySentinel)])
             }
             return OrderScope(column: "clipGroupOrder", scopeWhere: "lParentID = ? AND stickyClipGroupOrder = ?",
-                              binds: [.int(g), .double(Ditto.stickySentinel)])
+                              binds: [.int(g), .double(ClipConstants.stickySentinel)])
         }
-        if c.stickyClipOrder != Ditto.stickySentinel {
-            return OrderScope(column: "stickyClipOrder", scopeWhere: "stickyClipOrder <> ?", binds: [.double(Ditto.stickySentinel)])
+        if c.stickyClipOrder != ClipConstants.stickySentinel {
+            return OrderScope(column: "stickyClipOrder", scopeWhere: "stickyClipOrder <> ?", binds: [.double(ClipConstants.stickySentinel)])
         }
-        return OrderScope(column: "clipOrder", scopeWhere: "bIsGroup = 0 AND stickyClipOrder = ?", binds: [.double(Ditto.stickySentinel)])
+        return OrderScope(column: "clipOrder", scopeWhere: "bIsGroup = 0 AND stickyClipOrder = ?", binds: [.double(ClipConstants.stickySentinel)])
     }
 
     private func orderValue(_ c: Clip, _ column: String) -> Double {
@@ -846,11 +858,11 @@ public final class ClipStore: @unchecked Sendable {
         if inGroup {
             return try db.scalarDouble((max ? "SELECT MAX" : "SELECT MIN")
                                        + "(stickyClipGroupOrder) FROM Main WHERE lParentID = ? AND stickyClipGroupOrder <> ? AND lID <> ?",
-                                       [.int(parent), .double(Ditto.stickySentinel), .int(excluding)])
+                                       [.int(parent), .double(ClipConstants.stickySentinel), .int(excluding)])
         }
         return try db.scalarDouble((max ? "SELECT MAX" : "SELECT MIN")
                                    + "(stickyClipOrder) FROM Main WHERE stickyClipOrder <> ? AND lID <> ?",
-                                   [.double(Ditto.stickySentinel), .int(excluding)])
+                                   [.double(ClipConstants.stickySentinel), .int(excluding)])
     }
 
     private func _makeSticky(_ id: Int64, top: Bool, inGroup: Bool) throws {
@@ -881,10 +893,10 @@ public final class ClipStore: @unchecked Sendable {
                 if let top = try stickyExtreme(max: true, inGroup: inGroup, parent: c.parentID, excluding: id) {
                     if inGroup {
                         try db.run("UPDATE Main SET stickyClipGroupOrder = ? WHERE lParentID = ? AND stickyClipGroupOrder = ? AND lID <> ?",
-                                   [.double(Ditto.stickySentinel), .int(c.parentID), .double(top), .int(id)])
+                                   [.double(ClipConstants.stickySentinel), .int(c.parentID), .double(top), .int(id)])
                     } else {
                         try db.run("UPDATE Main SET stickyClipOrder = ? WHERE stickyClipOrder = ? AND lID <> ?",
-                                   [.double(Ditto.stickySentinel), .double(top), .int(id)])
+                                   [.double(ClipConstants.stickySentinel), .double(top), .int(id)])
                     }
                 }
                 try _makeSticky(id, top: true, inGroup: inGroup)
@@ -895,7 +907,7 @@ public final class ClipStore: @unchecked Sendable {
     public func removeSticky(id: Int64) throws {
         try locked {
             _ = try db.run("UPDATE Main SET stickyClipOrder = ?, stickyClipGroupOrder = ? WHERE lID = ?",
-                           [.double(Ditto.stickySentinel), .double(Ditto.stickySentinel), .int(id)])
+                           [.double(ClipConstants.stickySentinel), .double(ClipConstants.stickySentinel), .int(id)])
         }
     }
 
@@ -907,7 +919,7 @@ public final class ClipStore: @unchecked Sendable {
         try locked {
             try db.transaction {
                 var deleted = 0
-                let sentinels: [SQLiteValue] = [.double(Ditto.stickySentinel), .double(Ditto.stickySentinel)]
+                let sentinels: [SQLiteValue] = [.double(ClipConstants.stickySentinel), .double(ClipConstants.stickySentinel)]
                 if let maxEntries, maxEntries > 0 {
                     deleted += try db.run("DELETE FROM Main WHERE lID IN (SELECT lID FROM Main WHERE " + Self.deletableWhere
                                           + " ORDER BY clipOrder DESC LIMIT -1 OFFSET ?)",
@@ -947,7 +959,7 @@ public final class ClipStore: @unchecked Sendable {
         try locked {
             try db.transaction {
                 try db.run("UPDATE Main SET lParentID = ?, stickyClipGroupOrder = ? WHERE isLocked = 1 AND lParentID <> ?",
-                           [.int(Ditto.topLevelParent), .double(Ditto.stickySentinel), .int(Ditto.topLevelParent)])
+                           [.int(ClipConstants.topLevelParent), .double(ClipConstants.stickySentinel), .int(ClipConstants.topLevelParent)])
                 let n = try db.run("DELETE FROM Main WHERE isLocked = 0")
                 try db.run("DELETE FROM Data WHERE lParentID NOT IN (SELECT lID FROM Main)")
                 try cleanCopyBuffers()

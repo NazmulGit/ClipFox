@@ -304,12 +304,12 @@ public class SyncTests
         var grp = b.Clip(bBeta.ParentId)!;
         Assert.True(grp.IsGroup);
         Assert.Equal("Work", grp.Text);
-        Assert.NotEqual(Ditto.StickySentinel, bBeta.StickyClipGroupOrder);
+        Assert.NotEqual(ClipConstants.StickySentinel, bBeta.StickyClipGroupOrder);
         var bGamma = all.Single(c => c.Text == "gamma");
         Assert.True(bGamma.DontAutoDelete);
         Assert.Equal("qp", bGamma.QuickPasteText);
         Assert.Equal(0, bGamma.Shortcut);
-        var ordered = b.Clips(new ClipFilter { Limit = 0 }).Where(c => c.StickyClipOrder == Ditto.StickySentinel).OrderByDescending(c => c.ClipOrder).Select(c => c.Text);
+        var ordered = b.Clips(new ClipFilter { Limit = 0 }).Where(c => c.StickyClipOrder == ClipConstants.StickySentinel).OrderByDescending(c => c.ClipOrder).Select(c => c.Text);
         Assert.Equal("delta", ordered.First());
 
         var before = b.Count(new ClipFilter { Limit = 0 });
@@ -476,18 +476,39 @@ public class SyncTests
     }
 
     [Fact]
-    public void LegacyDittoMacFolderIsReused()
+    public void LegacyNamedFolderIsRenamedOnce()
     {
         var root = TempDir();
         try
         {
-            Directory.CreateDirectory(Path.Combine(root, SyncFolder.LegacyDirectoryName));
-            Assert.Equal(Path.Combine(root, SyncFolder.LegacyDirectoryName), SyncFolder.SyncDirectory(root));
-            Assert.Equal(Path.Combine(root, SyncFolder.LegacyDirectoryName), SyncFolder.Open(root).Path);
+            var legacy = Path.Combine(root, SyncFolder.LegacyDirectoryName);
+            var current = Path.Combine(root, SyncFolder.DirectoryName);
+            Directory.CreateDirectory(legacy);
+            File.WriteAllText(Path.Combine(legacy, "device-00000000-0000-0000-0000-000000000001.dmsync"), "x");
+            // Pure resolution points at the legacy folder until Open renames it.
+            Assert.Equal(legacy, SyncFolder.SyncDirectory(root));
+            Assert.Equal(current, SyncFolder.Open(root).Path);
+            Assert.False(Directory.Exists(legacy));
+            Assert.True(File.Exists(Path.Combine(current, "device-00000000-0000-0000-0000-000000000001.dmsync")));
+            Assert.Equal(current, SyncFolder.SyncDirectory(root));
+            Assert.Equal(current, SyncFolder.Open(root).Path);
+
+            // Both exist: the current name wins and the legacy folder is left untouched.
+            Directory.CreateDirectory(legacy);
+            Assert.Equal(current, SyncFolder.SyncDirectory(root));
+            Assert.Equal(current, SyncFolder.Open(root).Path);
+            Assert.True(Directory.Exists(legacy));
+
+            // No legacy folder: "ClipFox Sync" is created.
             var other = Path.Combine(root, "other");
             Directory.CreateDirectory(other);
             Assert.Equal(Path.Combine(other, SyncFolder.DirectoryName), SyncFolder.SyncDirectory(other));
-            Assert.Equal(Path.Combine(root, SyncFolder.LegacyDirectoryName), SyncFolder.SyncDirectory(Path.Combine(root, SyncFolder.LegacyDirectoryName)));
+            Assert.Equal(Path.Combine(other, SyncFolder.DirectoryName), SyncFolder.Open(other).Path);
+
+            // The user picked a sync folder itself: used as is, never renamed.
+            Assert.Equal(legacy, SyncFolder.SyncDirectory(legacy));
+            Assert.Equal(legacy, SyncFolder.Open(legacy).Path);
+            Assert.True(Directory.Exists(legacy));
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }

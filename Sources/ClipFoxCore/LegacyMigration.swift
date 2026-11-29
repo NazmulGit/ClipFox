@@ -1,15 +1,19 @@
-// LegacyMigration.swift — one-time, non-destructive move from DittoMac (the app's former name) to ClipFox.
-// Pure path/plan logic plus the file-system step, testable against temporary folders (no AppKit).
+// LegacyMigration.swift — one-time, non-destructive upgrades of data written by earlier versions of the app.
+// Pure path/plan logic plus the file-system steps, testable against temporary folders (no AppKit). The old names
+// themselves live only in `LegacyNames`.
 //
-//  - Support folder: if ~/Library/Application Support/ClipFox does not exist and …/DittoMac does, the whole folder
-//    (Ditto.db + -wal + -shm, uploads.json, Themes, sync index/tombstones, everything else) is moved with one
-//    rename(2), so permissions (0700 folder, 0600 files) and the SQLite WAL set stay together. If both exist, both
-//    are left alone and ClipFox's is used. Nothing is ever deleted or overwritten.
-//  - Preferences: every key of the old domain `io.github.dittomac.DittoMac` is copied into ClipFox's defaults
-//    where ClipFox has no value yet (except keys tied to the old app's identity, see `nonMigratedKeys`).
-//  - Guarded by the `migratedFromDittoMac` flag, so it runs once; running it again is a no-op.
-//  - The Keychain service ("io.github.dittomac"), the .dmsync format ("DMSYNC1") and the Friends protocol are
-//    unchanged, so nothing needs migrating there.
+//  - Support folder (previous app → ClipFox): if ~/Library/Application Support/ClipFox does not exist and the
+//    previous app's folder does, the whole folder (database + -wal + -shm, uploads.json, Themes, sync state,
+//    everything else) is moved with one rename(2), so permissions (0700 folder, 0600 files) and the SQLite WAL set
+//    stay together. If both exist, both are left alone and ClipFox's is used. Nothing is ever deleted or overwritten.
+//  - Preferences: every key of the previous app's preferences domain is copied into ClipFox's defaults where ClipFox
+//    has no value yet (except keys tied to the old app's identity, see `nonMigratedKeys`). Guarded by `flagKey`.
+//  - Database file: the database file name used up to 2.0.0 is renamed to `ClipFox.db` together with its -wal/-shm
+//    (`upgradeDatabaseFile`). Never overwrites; on failure the old file keeps being used.
+//  - Saved theme files and stored preference values that use old identifiers are rewritten (`upgradeThemeFiles`,
+//    `upgradeStoredValues`). Both are idempotent.
+//  Keychain items (`UpgradingKeychain`), vault wrap labels (`Vault.unlock`), the sync folder (`SyncFolder`) and
+//  sticky-note rows (`ClipStore.upgradeLegacyNoteMarkers`) are upgraded where they are read.
 import Foundation
 
 public enum AppIdentity {
@@ -17,12 +21,7 @@ public enum AppIdentity {
     public static let tagline = "Clipboard & Screenshot"
     public static let bundleID = "io.github.clipfox.ClipFox"
     public static let supportFolderName = "ClipFox"
-    public static let databaseFileName = "Ditto.db"   // upstream-compatible file name, kept
-
-    /// The app's former name and identifiers (DittoMac 1.x).
-    public static let legacyName = "DittoMac"
-    public static let legacyBundleID = "io.github.dittomac.DittoMac"
-    public static let legacySupportFolderName = "DittoMac"
+    public static let databaseFileName = "ClipFox.db"
 
     /// ~/Library/Application Support (or the equivalent under NSHomeDirectory when the lookup fails).
     public static func applicationSupportBase() -> URL {
@@ -37,18 +36,24 @@ public enum AppIdentity {
 }
 
 public enum LegacyMigration {
-    /// Set to true in ClipFox's defaults once the migration has run (whatever its outcome).
-    public static let flagKey = "migratedFromDittoMac"
+    /// Set to true in ClipFox's defaults once the folder/preferences hand-over has run (whatever its outcome).
+    public static let flagKey = "previousVersionDataMigrated"
+
+    /// True when the hand-over has already run (recorded under the current or the previous flag name).
+    public static func isDone(_ defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: flagKey) || defaults.bool(forKey: LegacyNames.migrationFlagKey)
+    }
 
     /// Keys that belong to the old app's identity and must not be carried over: the first-run Accessibility notice
     /// (macOS ties the permission to the app, so ClipFox needs it granted again), the old login-item path, and the
-    /// flag itself.
-    public static let nonMigratedKeys: Set<String> = [flagKey, "accessibilityIntroShown", "loginItemRegisteredPath"]
+    /// flags themselves.
+    public static let nonMigratedKeys: Set<String> = [flagKey, LegacyNames.migrationFlagKey,
+                                                      "accessibilityIntroShown", "loginItemRegisteredPath"]
 
     // MARK: Support folder
 
     public enum FolderPlan: Equatable, Sendable {
-        /// No DittoMac folder: nothing to move (ClipFox's folder may or may not exist yet).
+        /// No folder from the previous app: nothing to move (ClipFox's folder may or may not exist yet).
         case nothingToMove
         /// Move `from` → `to` with one rename.
         case move(from: URL, to: URL)
@@ -63,12 +68,17 @@ public enum LegacyMigration {
         case failed(String)
     }
 
+    /// The previous app's support folder under `base` (not checked for existence).
+    public static func legacySupportFolder(base: URL) -> URL {
+        base.appendingPathComponent(LegacyNames.supportFolderName, isDirectory: true)
+    }
+
     /// Decides what to do with the support folders under `base` (~/Library/Application Support). A symbolic link
-    /// named DittoMac is treated as "no folder" (it is never followed or moved); a ClipFox entry of any kind
-    /// (file, folder or link) counts as existing, so it is never overwritten.
+    /// with the previous folder name is treated as "no folder" (it is never followed or moved); a ClipFox entry of
+    /// any kind (file, folder or link) counts as existing, so it is never overwritten.
     public static func planFolder(base: URL) -> FolderPlan {
-        let legacy = base.appendingPathComponent(AppIdentity.legacySupportFolderName, isDirectory: true)
-        let current = base.appendingPathComponent(AppIdentity.supportFolderName, isDirectory: true)
+        let legacy = legacySupportFolder(base: base)
+        let current = AppIdentity.supportDirectory(base: base)
         guard isRealDirectory(legacy) else { return .nothingToMove }
         if entryExists(current) { return .keepBoth(legacy: legacy, current: current) }
         return .move(from: legacy, to: current)
@@ -81,11 +91,7 @@ public enum LegacyMigration {
         case .nothingToMove: return .nothingToMove
         case .keepBoth(let legacy, let current): return .keptBoth(legacy: legacy, current: current)
         case .move(let from, let to):
-            // renamex_np with RENAME_EXCL refuses to replace anything that appeared at `to` in the meantime.
-            if renamex_np(from.path, to.path, UInt32(RENAME_EXCL)) != 0 {
-                let e = errno
-                return .failed(String(cString: strerror(e)) + " (errno \(e))")
-            }
+            if let error = renameExclusive(from, to) { return .failed(error) }
             chmod(to.path, 0o700)
             return .moved(from: from, to: to)
         }
@@ -110,23 +116,24 @@ public enum LegacyMigration {
         return copy.keys.sorted()
     }
 
-    // MARK: Whole migration
+    // MARK: Whole hand-over
 
     public struct Report: Equatable, Sendable {
         public var alreadyDone = false
         public var folder: FolderOutcome = .nothingToMove
         public var copiedKeys: [String] = []
-        /// True when there was anything from DittoMac (a folder or preferences) to migrate.
+        /// True when there was anything from the previous app (a folder or preferences) to migrate.
         public var foundLegacyData: Bool { folder != .nothingToMove || !copiedKeys.isEmpty }
         public init() {}
     }
 
-    /// Runs the migration once. `oldDefaults` is the persistent domain of `AppIdentity.legacyBundleID` (nil or empty
-    /// when DittoMac never ran); `newDomain` is ClipFox's own persistent domain. The flag is set unless the folder move
-    /// failed, so a failed move is retried on the next launch (as long as ClipFox's folder has not been created).
+    /// Runs the hand-over once. `oldDefaults` is the persistent domain `LegacyNames.preferencesDomain` (nil or empty
+    /// when the previous app never ran); `newDomain` is ClipFox's own persistent domain. The flag is set unless the
+    /// folder move failed, so a failed move is retried on the next launch (as long as ClipFox's folder has not been
+    /// created).
     public static func run(base: URL, oldDefaults: [String: Any]?, newDomain: [String: Any], defaults: UserDefaults) -> Report {
         var r = Report()
-        if defaults.bool(forKey: flagKey) { r.alreadyDone = true; return r }
+        if isDone(defaults) { r.alreadyDone = true; return r }
         r.folder = migrateFolder(base: base)
         r.copiedKeys = copyPreferences(old: oldDefaults ?? [:], newDomain: newDomain, into: defaults)
         if case .failed = r.folder { return r }
@@ -134,20 +141,117 @@ public enum LegacyMigration {
         return r
     }
 
-    /// True when a migration is still pending and DittoMac's folder would be moved (used to ask the user to quit a
-    /// running DittoMac first).
+    /// True when the hand-over is still pending and the previous app's folder would be moved (used to ask the user
+    /// to quit a still-running previous version first).
     public static func wouldMoveFolder(base: URL, defaults: UserDefaults) -> Bool {
-        guard !defaults.bool(forKey: flagKey) else { return false }
+        guard !isDone(defaults) else { return false }
         if case .move = planFolder(base: base) { return true }
         return false
     }
 
+    // MARK: Database file
+
+    public enum DatabaseFileOutcome: Equatable, Sendable {
+        /// `ClipFox.db` exists (or there is no database yet): nothing renamed.
+        case current(URL)
+        /// The old database (and its -wal/-shm when present) was renamed to `ClipFox.db`.
+        case renamed(URL)
+        /// Renaming was not possible; the old file keeps being used. `reason` is for the log.
+        case keptLegacy(URL, reason: String)
+
+        /// The database file to open.
+        public var url: URL {
+            switch self {
+            case .current(let u), .renamed(let u), .keptLegacy(let u, _): return u
+            }
+        }
+    }
+
+    static let sqliteSidecars = ["-wal", "-shm"]
+
+    /// Renames the database file used by earlier versions in `directory` to `AppIdentity.databaseFileName`, together
+    /// with its -wal/-shm files, when `ClipFox.db` does not exist yet. Must run before the database is opened. Never
+    /// overwrites anything: if `ClipFox.db` or one of its sidecars already exists, or a rename fails (already renamed
+    /// files are put back), the old file keeps being used.
+    public static func upgradeDatabaseFile(in directory: URL) -> DatabaseFileOutcome {
+        let current = directory.appendingPathComponent(AppIdentity.databaseFileName)
+        let legacy = directory.appendingPathComponent(LegacyNames.databaseFileName)
+        if entryExists(current) { return .current(current) }
+        guard isRegularFile(legacy) else { return .current(current) }
+
+        for s in sqliteSidecars where entryExists(URL(fileURLWithPath: current.path + s)) {
+            return .keptLegacy(legacy, reason: "\(AppIdentity.databaseFileName + s) already exists")
+        }
+        // Main file first, then the sidecars that exist; on any failure undo in reverse order.
+        var pairs: [(URL, URL)] = [(legacy, current)]
+        for s in sqliteSidecars {
+            let from = URL(fileURLWithPath: legacy.path + s)
+            if entryExists(from) { pairs.append((from, URL(fileURLWithPath: current.path + s))) }
+        }
+        var done: [(URL, URL)] = []
+        for (from, to) in pairs {
+            if let error = renameExclusive(from, to) {
+                for (f, t) in done.reversed() { _ = renameExclusive(t, f) }
+                return .keptLegacy(legacy, reason: "\(from.lastPathComponent): \(error)")
+            }
+            done.append((from, to))
+        }
+        return .renamed(current)
+    }
+
+    // MARK: Theme files and stored values
+
+    /// Rewrites saved theme files in `directory` whose `format` is the previous format id to `ThemeFile.formatID`
+    /// (other fields untouched, mode 0600). Returns the number of files rewritten. Idempotent.
+    @discardableResult
+    public static func upgradeThemeFiles(in directory: URL) -> Int {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return 0 }
+        var n = 0
+        for url in files where url.pathExtension.lowercased() == "json" && isRegularFile(url) {
+            guard let data = try? Data(contentsOf: url), data.count <= ThemeFile.maxFileBytes,
+                  var dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  dict["format"] as? String == LegacyNames.themeFormatID else { continue }
+            dict["format"] = ThemeFile.formatID
+            guard let out = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]),
+                  (try? out.write(to: url, options: .atomic)) != nil else { continue }
+            chmod(url.path, 0o600)
+            n += 1
+        }
+        return n
+    }
+
+    /// Rewrites stored preference values that name something by its previous identifier (the selected built-in
+    /// theme). Idempotent; returns the keys changed.
+    @discardableResult
+    public static func upgradeStoredValues(_ defaults: UserDefaults) -> [String] {
+        var changed: [String] = []
+        if defaults.string(forKey: "themeName") == LegacyNames.darkerThemeName {
+            defaults.set(ThemeData.darkerName, forKey: "themeName")
+            changed.append("themeName")
+        }
+        return changed
+    }
+
     // MARK: helpers
+
+    /// rename(2) that refuses to replace anything at `to` (RENAME_EXCL). Returns an error description, or nil.
+    static func renameExclusive(_ from: URL, _ to: URL) -> String? {
+        guard renamex_np(from.path, to.path, UInt32(RENAME_EXCL)) != 0 else { return nil }
+        let e = errno
+        return String(cString: strerror(e)) + " (errno \(e))"
+    }
 
     static func isRealDirectory(_ url: URL) -> Bool {
         var st = stat()
         guard lstat(url.path, &st) == 0 else { return false }
         return (st.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    static func isRegularFile(_ url: URL) -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFREG
     }
 
     static func entryExists(_ url: URL) -> Bool {

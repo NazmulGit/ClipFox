@@ -14,8 +14,7 @@ public static class ClipTypes
 
     /// Marker type ClipFox adds to its own clipboard writes (never stored, exported or synced).
     public const string InternalMarker = "org.clipfox.internal";
-    public const string LegacyInternalMarker = "org.dittomac.internal";
-    public static bool IsInternalMarker(string type) => type == InternalMarker || type == LegacyInternalMarker;
+    public static bool IsInternalMarker(string type) => type == InternalMarker;
 
     /// Image formats, in display / export preference order.
     public static readonly IReadOnlyList<string> ImageTypes = [Png, Tiff, Jpeg, Gif, Heic];
@@ -58,11 +57,11 @@ public sealed class Clip
     public bool DontAutoDelete;
     public int Crc;
     public bool IsGroup;
-    public long ParentId = Ditto.TopLevelParent;
+    public long ParentId = ClipConstants.TopLevelParent;
     public string QuickPasteText = "";
     public double ClipOrder, ClipGroupOrder;
     public DateTimeOffset LastPasteDate;
-    public double StickyClipOrder = Ditto.StickySentinel, StickyClipGroupOrder = Ditto.StickySentinel;
+    public double StickyClipOrder = ClipConstants.StickySentinel, StickyClipGroupOrder = ClipConstants.StickySentinel;
     public int MoveToGroupShortcut;
     public bool GlobalMoveToGroupShortcut;
     public string SourceApp = "";
@@ -72,15 +71,21 @@ public sealed class Clip
     public Clip() { LastPasteDate = Date; }
 
     /// True when either sticky column holds a real value.
-    public bool IsSticky => StickyClipOrder != Ditto.StickySentinel || StickyClipGroupOrder != Ditto.StickySentinel;
+    public bool IsSticky => StickyClipOrder != ClipConstants.StickySentinel || StickyClipGroupOrder != ClipConstants.StickySentinel;
 
-    /// Upstream rule: pasted at least once after capture.
+    /// Pasted at least once after capture.
     public bool WasPasted => (LastPasteDate - Date).TotalSeconds > 1;
 
     public Clip Clone() => (Clip)MemberwiseClone();
 }
 
-public static class Ditto
+/// Source-app value stored on clips created as sticky notes (same value as the macOS app).
+public static class StickyNoteMarker
+{
+    public const string SourceApp = "io.github.clipfox.note";
+}
+
+public static class ClipConstants
 {
     /// Value of stickyClipOrder / stickyClipGroupOrder meaning "not sticky".
     public const double StickySentinel = -2147483647;

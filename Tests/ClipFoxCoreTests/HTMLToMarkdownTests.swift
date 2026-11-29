@@ -163,7 +163,7 @@ import Testing
     @Test func realisticWebCopy() {
         let html = """
         <meta charset='utf-8'><h2 style="font-family: Georgia">Getting started</h2>
-        <p style="margin: 0">Install with <code>brew install ditto</code>, then read
+        <p style="margin: 0">Install with <code>brew install clipfox</code>, then read
         <a href="https://example.com/docs" target="_blank">the docs</a>.</p>
         <h3>Features</h3><ul><li><strong>Fast</strong> search</li><li>Rich <em>formatting</em></li></ul>
         <img src="https://example.com/shot.png" alt="Screenshot">
@@ -171,7 +171,7 @@ import Testing
         let expected = """
         ## Getting started
 
-        Install with `brew install ditto`, then read [the docs](https://example.com/docs).
+        Install with `brew install clipfox`, then read [the docs](https://example.com/docs).
 
         ### Features
 

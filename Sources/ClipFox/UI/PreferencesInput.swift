@@ -168,7 +168,7 @@ struct TypesPrefs: View {
                 HStack {
                     Menu("Add preset") { ForEach(Self.presets, id: \.1) { p in Button(p.0) { add(p.1) } } }
                     Button("Add type from current clipboard…") {
-                        clipboardTypes = (NSPasteboard.general.types ?? []).map(\.rawValue).filter { !$0.hasPrefix("org.clipfox") && !$0.hasPrefix("org.dittomac") }
+                        clipboardTypes = (NSPasteboard.general.types ?? []).map(\.rawValue).filter { !$0.hasPrefix("org.clipfox") }
                         showClipboardTypes = true
                     }
                     .popover(isPresented: $showClipboardTypes) {

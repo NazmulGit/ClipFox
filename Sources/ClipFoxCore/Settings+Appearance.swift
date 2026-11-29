@@ -24,7 +24,7 @@ extension Settings {
     }
 
     public static let rowCornerRadiusRange: ClosedRange<Double> = 0...14
-    /// Corner radius of the rounded selection (0 = square, edge to edge as in upstream Ditto). Default 7.
+    /// Corner radius of the rounded selection (0 = square, edge to edge). Default 7.
     public var rowCornerRadius: Double {
         get {
             let v = defaults.object(forKey: "rowCornerRadius") == nil ? 7 : defaults.double(forKey: "rowCornerRadius")

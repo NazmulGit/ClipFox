@@ -82,7 +82,7 @@ public class SyncCompatTests
         var hello = store.Clips(new ClipFilter { Limit = 0 }).Single(c => c.Text.StartsWith("Hello from macOS", StringComparison.Ordinal));
         Assert.True(hello.DontAutoDelete);
         Assert.Equal("hi", hello.QuickPasteText);
-        Assert.NotEqual(Ditto.StickySentinel, hello.StickyClipGroupOrder);
+        Assert.NotEqual(ClipConstants.StickySentinel, hello.StickyClipGroupOrder);
         Assert.Equal("Sub group", store.Clip(hello.ParentId)!.Text);
         // pushing back from Windows keeps the Mac's hashes, so the Mac imports nothing new
         Assert.Equal(snap.Clips.Select(c => c.ContentHash).Order(), engine.MakeSnapshot().Clips.Select(c => c.ContentHash).Order());
@@ -100,7 +100,7 @@ public class SyncCompatTests
         var text = "Hello from Windows 🪟 — Grüße, naïve café, 日本語 \"quotes\" </script> \\ backslash";
         var sb = new StringBuilder();
         var rng = new SplitMix64(99);
-        string[] words = ["clip", "fox", "sync", "Ditto", "Windows", "paste", "board", "tray", "hotkey", "ünïcödé", "中文"];
+        string[] words = ["clip", "fox", "sync", "notes", "Windows", "paste", "board", "tray", "hotkey", "ünïcödé", "中文"];
         while (Encoding.UTF8.GetByteCount(sb.ToString()) < 70_000) sb.Append(words[rng.Next() % (ulong)words.Length]).Append(rng.Next() % 9 == 0 ? "\r\n" : " ");
         var png = new byte[900];
         for (var i = 0; i < png.Length; i++) png[i] = (byte)(rng.Next() >> 13);

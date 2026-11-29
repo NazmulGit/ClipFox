@@ -20,8 +20,29 @@ internal sealed class SqliteDb : IDisposable
         Connection.Open();
     }
 
+    // Commands behind open readers. Disposing a reader does not dispose its command, and an undisposed command keeps
+    // its prepared statement alive — SQLite then defers closing the file (on Windows the file stays locked) and
+    // statement handles pile up in a long-running app. Commands are disposed as soon as their reader is closed.
+    private readonly List<(SqliteCommand Command, SqliteDataReader Reader)> _openReaders = new();
+
+    private void DisposeClosedReaders()
+    {
+        for (var i = _openReaders.Count - 1; i >= 0; i--)
+        {
+            if (!_openReaders[i].Reader.IsClosed) continue;
+            _openReaders[i].Command.Dispose();
+            _openReaders.RemoveAt(i);
+        }
+    }
+
     public void Dispose()
     {
+        foreach (var (command, reader) in _openReaders)
+        {
+            try { reader.Dispose(); } catch { }
+            try { command.Dispose(); } catch { }
+        }
+        _openReaders.Clear();
         _tx?.Dispose();
         Connection.Dispose();
     }
@@ -104,9 +125,23 @@ internal sealed class SqliteDb : IDisposable
 
     public SqliteDataReader Query(string sql, params object?[] args)
     {
+        DisposeClosedReaders();
         var cmd = Command(sql, args);
-        return cmd.ExecuteReader(System.Data.CommandBehavior.Default);
+        try
+        {
+            var reader = cmd.ExecuteReader(System.Data.CommandBehavior.Default);
+            _openReaders.Add((cmd, reader));
+            return reader;
+        }
+        catch
+        {
+            cmd.Dispose();
+            throw;
+        }
     }
+
+    /// Number of readers whose commands are still tracked (tests).
+    internal int TrackedReaderCount { get { DisposeClosedReaders(); return _openReaders.Count; } }
 
     /// Nested-safe transaction: only the outermost call begins / commits; any exception rolls everything back.
     public T Transaction<T>(Func<T> body)

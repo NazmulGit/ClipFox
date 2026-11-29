@@ -3,7 +3,7 @@
 # ad-hoc signs it with the hardened runtime.
 #
 # Usage: scripts/build_app.sh VERSION [BUILD]
-#   VERSION  e.g. 2.0.0          (CFBundleShortVersionString)
+#   VERSION  e.g. 2.0.1          (CFBundleShortVersionString)
 #   BUILD    e.g. 42             (CFBundleVersion, defaults to VERSION)
 #
 # Environment:

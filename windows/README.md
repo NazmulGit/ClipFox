@@ -34,39 +34,49 @@ portable `ClipFox.exe`. Click **More info → Run anyway**. You can check the do
 first:
 
 ```powershell
-Get-FileHash .\ClipFox-2.0.0-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\ClipFox-2.0.1-win-x64-setup.exe -Algorithm SHA256
 ```
 
 ## Using it
 
 - **Ctrl+`** opens Quick Paste (change it in Settings → Hotkeys). Type to search; Enter pastes.
-- Search syntax (same as Ditto and the Mac app): words are ANDed, `OR` / `AND` / `NOT` (upper case) and `!word`,
+- Search syntax (same as the Mac app): words are ANDed, `OR` / `AND` / `NOT` (upper case) and `!word`,
   `"exact phrase"`, `*` wildcard; `/q text` searches quick-paste text only, `/f text` the full clip text. Contains and
   regular-expression modes are available in Settings.
 - **PrintScreen** captures an area, **Ctrl+Shift+5** a window, **Ctrl+Shift+3** the full screen.
-- Special paste: plain text, Markdown, HTML source and the Ditto text transforms (UPPER CASE, Slugify, …).
+- Special paste: plain text, Markdown, HTML source and text transforms (UPPER CASE, Slugify, …).
 - Lock sensitive notes in the vault (AES-256-GCM, password-protected); locked notes are never deleted by retention,
   never synced and hidden until you unlock.
 
-## Import from Ditto for Windows
+## What gets recorded
 
-ClipFox reads Ditto's database directly (read-only; Ditto itself is not changed): use **Import from Ditto…** in
-Settings. The default location `%APPDATA%\Ditto\Ditto.db` is used automatically; choose another `Ditto.db` for a
-portable Ditto. Text (Unicode and ANSI), Rich Text, HTML and PNG images are imported together with groups, dates,
-"never auto delete" and quick-paste text. Other Windows formats (bitmaps, files, custom formats) are skipped.
+Everything Windows clipboard history (Win+V) records: text from any app, rich text, HTML, files, and images in any of
+the usual clipboard formats (PNG, CF_DIBV5, CF_DIB or a plain bitmap; screenshots from Snipping Tool and other tools
+included). Copies that apps mark as private, as password managers do (`ExcludeClipboardContentFromMonitorProcessing`,
+`CanIncludeInClipboardHistory = 0`, `Clipboard Viewer Ignore`), are skipped, and so are apps you list under
+**Settings → General → Apps**.
+
+If something you copied doesn't show up, open **Settings → Advanced → Clipboard diagnostics**: it lists the last 30
+capture decisions (format names and the outcome, never the contents) and opens the log folder for a bug report.
+
+## Import history from another clipboard manager
+
+**Settings → General → Import…** reads another clipboard manager's history database (read-only; the other app's data
+is not changed). When one is found in its default location ClipFox offers the import once at startup; you can also
+choose a database file yourself. Text (Unicode and ANSI), rich text, HTML and PNG images are imported together with
+groups, dates, "never auto delete" and quick-paste text; other formats are skipped.
 
 ## Sync with the Mac app
 
-ClipFox (Windows and macOS) and DittoMac 1.x share history through a folder that your cloud app already syncs — there
-is no ClipFox server, account or OAuth:
+ClipFox for Windows and ClipFox for Mac share history through a folder that your cloud app already syncs — there is
+no ClipFox server, account or OAuth:
 
 1. On every computer, open **Settings → Sync** and choose the same cloud folder: Google Drive for desktop (`My Drive`,
    e.g. `G:\My Drive`), OneDrive, Dropbox, iCloud for Windows (`iCloudDrive`) or Box. Detected folders are listed;
    any other folder works too.
 2. Enter the **same sync passphrase** (at least 12 characters) everywhere.
 
-ClipFox creates a `ClipFox Sync` sub-folder (or keeps using an existing `DittoMac Sync` folder) and writes one
-end-to-end encrypted `device-<id>.dmsync` file per computer (AES-256-GCM, PBKDF2-SHA256 with 600 000 iterations,
+ClipFox creates a `ClipFox Sync` sub-folder and writes one end-to-end encrypted `device-<id>.dmsync` file per computer (AES-256-GCM, PBKDF2-SHA256 with 600 000 iterations,
 compressed JSON). The format is byte-for-byte the same as the Mac app's; every device adds the clips it doesn't have
 yet. Deletions are not propagated, locked notes and file references are never synced, and the cloud provider only
 ever sees ciphertext. Optional daily backups (`backup-<date>-<device>.dmsync`) can be restored on either platform.
@@ -79,7 +89,7 @@ Windows, macOS and Linux; the app itself (WPF) builds anywhere (`EnableWindowsTa
 ```sh
 dotnet build windows/ClipFox.slnx          # everything
 dotnet test  windows/ClipFox.slnx          # xUnit tests of ClipFox.Core
-windows/scripts/publish.sh 2.0.0           # self-contained single-file ClipFox.exe for win-x64 and win-arm64,
+windows/scripts/publish.sh 2.0.1           # self-contained single-file ClipFox.exe for win-x64 and win-arm64,
                                            # plus portable zips, in windows/dist/
 ```
 
@@ -87,19 +97,21 @@ Installers are built by CI (`.github/workflows/windows.yml`) with [Inno Setup 6]
 `windows/installer/ClipFox.iss`. To build one locally on Windows after publishing:
 
 ```powershell
-iscc /DArch=x64 /DAppVersion=2.0.0 /DSourceDir=..\dist\win-x64 windows\installer\ClipFox.iss
+iscc /DArch=x64 /DAppVersion=2.0.1 /DSourceDir=..\dist\win-x64 windows\installer\ClipFox.iss
 ```
 
 Layout:
 
 | Path | Contents |
 |---|---|
-| `src/ClipFox.Core` | Cross-platform core: SQLite clip store (same schema v2 as macOS), search, transforms, HTML→Markdown, CF_HTML, settings, vault crypto, `.dmsync` sync engine, cloud-folder detection, Ditto import |
+| `src/ClipFox.Core` | Cross-platform core: SQLite clip store (same schema v2 as macOS), search, transforms, HTML→Markdown, CF_HTML, settings, vault crypto, `.dmsync` sync engine, cloud-folder detection, DIB → PNG, history import |
 | `src/ClipFox.App` | WPF tray app: clipboard listener, hotkeys, Quick Paste, settings, vault, sync UI, sticky notes, screenshots |
 | `tests/ClipFox.Core.Tests` | xUnit tests, including the cross-platform sync fixtures in `Fixtures/` |
 | `installer/ClipFox.iss` | Inno Setup script (per-user, x64 / arm64 via `/DArch=`) |
 | `scripts/` | `publish.sh`, `verify-sync-compat.sh` (Swift reads the C# fixture), `make-ico.sh` |
 | `docs/CORE_API.md` | Architecture and the Core API contract |
+| `docs/APP.md` | The WPF app: services, windows, capture pipeline, self-test |
+| `docs/SCREENSHOTS.md` | Screenshot capture, annotation, beautify and upload |
 
 `windows/scripts/verify-sync-compat.sh` (macOS) compiles the Mac `SyncEngine` with a small harness and checks that it
 decodes the C#-written `win-snapshot.dmsync`; the C# test `SyncCompatTests` decodes the Swift-written
@@ -108,5 +120,4 @@ decodes the C#-written `win-snapshot.dmsync`; the C# test `SyncCompatTests` deco
 
 ## License
 
-GPL-3.0, like the original [Ditto](https://github.com/sabrogden/Ditto) by Scott Brogden on which ClipFox is based.
-See [LICENSE](../LICENSE).
+ClipFox is free software under the GNU General Public License v3.0 (GPL-3.0). See [LICENSE](../LICENSE).

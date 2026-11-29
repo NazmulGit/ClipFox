@@ -19,68 +19,41 @@ import Security
 
 extension Notification.Name {
     /// Posted (main thread) when the vault locks, unlocks, is set up / reset, or its method or settings change.
-    static let dittoVaultChanged = Notification.Name("io.github.clipfox.vaultChanged")
+    static let vaultChanged = Notification.Name("io.github.clipfox.vaultChanged")
 }
 
-/// Generic-password items for the vault (separate service from `Keychain`, values never logged).
+/// Generic-password items for the vault (separate service from `Keychain`, values never logged). Items stored by
+/// earlier versions are copied to the current service on first read (`UpgradingKeychain`; the legacy item is kept).
 private enum VaultKeychain {
-    /// Legacy DittoMac identifier, kept unchanged so existing locked notes stay readable (see `Keychain.service`).
-    static let service = "io.github.dittomac.vault"
+    static let service = "io.github.clipfox.vault"
     static let dataKeyAccount = "dataKey"          // .system: raw 32-byte data key
     static let wrappedKeyAccount = "wrappedKey"    // .password: JSON Vault.WrappedKey (no plaintext key)
 
-    private static func base(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
-    }
+    nonisolated(unsafe) static var store = UpgradingKeychain(
+        service: service, legacyService: LegacyNames.vaultKeychainService,
+        backend: SecItemKeychainBackend(accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String,
+                                        label: "ClipFox locked notes"),
+        markers: DefaultsKeychainUpgradeMarkers(defaults: ClipFoxCore.Settings.shared.defaults),
+        onUpgrade: { account in NSLog("ClipFox: vault Keychain item %@ moved to the current service", account) })
 
     static func set(_ data: Data, account: String) throws {
-        let attrs: [String: Any] = [kSecValueData as String: data,
-                                    kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                    kSecAttrLabel as String: "ClipFox locked notes",
-                                    kSecAttrSynchronizable as String: false]
-        var status = SecItemUpdate(base(account) as CFDictionary, attrs as CFDictionary)
-        if status == errSecItemNotFound {
-            var add = base(account)
-            add.merge(attrs) { $1 }
-            status = SecItemAdd(add as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw Keychain.KeychainError(status: status) }
+        try store.write(data, account: account)
     }
 
     /// Outcome of reading a vault item. Only `.notFound` is definitive; any other failure (access denied after an
     /// ad-hoc re-sign, user cancelled the Keychain prompt, Keychain locked) is transient and must never steer the
     /// user toward Reset Vault.
-    enum ReadResult {
-        case found(Data)
-        case notFound
-        case failed(OSStatus)
-    }
-
-    static func read(account: String) -> ReadResult {
-        var q = base(account)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
-        switch status {
-        case errSecSuccess:
-            if let d = out as? Data { return .found(d) }
-            return .failed(errSecDecode)
-        case errSecItemNotFound: return .notFound
-        default: return .failed(status)
-        }
+    static func read(account: String) -> KeychainReadResult {
+        store.read(account: account)
     }
 
     static func get(account: String) -> Data? {
-        if case .found(let d) = read(account: account) { return d }
-        return nil
+        store.get(account: account)
     }
 
     /// Message for a vault-key read that failed, or nil when the item is simply absent (the caller then shows the
     /// reset guidance).
-    static func deniedMessage(_ r: ReadResult) -> String? {
+    static func deniedMessage(_ r: KeychainReadResult) -> String? {
         guard case .failed(let status) = r else { return nil }
         return "Keychain denied access — choose Always Allow and retry. ClipFox couldn’t read the key for your locked notes "
             + "from your login Keychain (error \(status)). Your notes are not lost; try again, and click Always Allow when "
@@ -89,15 +62,11 @@ private enum VaultKeychain {
 
     /// Existence check that doesn't read the secret (no Keychain access prompt).
     static func exists(account: String) -> Bool {
-        var q = base(account)
-        q[kSecReturnAttributes as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess
+        store.exists(account: account)
     }
 
     static func delete(account: String) {
-        SecItemDelete(base(account) as CFDictionary)
+        store.delete(account: account)
     }
 }
 
@@ -394,13 +363,14 @@ final class VaultService: VaultServicing {
             return
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Vault.unwrap(wrapped, password: password) }
+            let result = Result { try Vault.unlock(wrapped, password: password) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     switch result {
-                    case .success(let key):
-                        self.setUnlocked(key)
+                    case .success(let unlocked):
+                        self.storeUpgradedWrappedKey(unlocked.upgraded)
+                        self.setUnlocked(unlocked.key)
                         self.finishUnlock(true)
                     case .failure(let e):
                         if case VaultError.wrongPassword = e {
@@ -454,12 +424,13 @@ final class VaultService: VaultServicing {
             return
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Vault.unwrap(wrapped, password: password) }
+            let result = Result { try Vault.unlock(wrapped, password: password) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     switch result {
-                    case .success:
+                    case .success(let unlocked):
+                        self.storeUpgradedWrappedKey(unlocked.upgraded)
                         self.failedAttempts = 0
                         self.retryAfter = .distantPast
                         completion(true)
@@ -475,6 +446,18 @@ final class VaultService: VaultServicing {
                     }
                 }
             }
+        }
+    }
+
+    /// Stores a key that `Vault.unlock` re-wrapped with the current labels (it was wrapped by an earlier version).
+    /// Failure is harmless: the old wrapping keeps working and is upgraded again on the next unlock.
+    private func storeUpgradedWrappedKey(_ upgraded: Vault.WrappedKey?) {
+        guard let upgraded, let data = try? upgraded.encoded() else { return }
+        do {
+            try VaultKeychain.set(data, account: VaultKeychain.wrappedKeyAccount)
+            NSLog("ClipFox: vault key re-wrapped with the current labels")
+        } catch {
+            NSLog("ClipFox: could not store the re-wrapped vault key (%@)", error.localizedDescription)
         }
     }
 
@@ -626,6 +609,6 @@ final class VaultService: VaultServicing {
     }
 
     private func postVaultChanged() {
-        NotificationCenter.default.post(name: .dittoVaultChanged, object: nil)
+        NotificationCenter.default.post(name: .vaultChanged, object: nil)
     }
 }

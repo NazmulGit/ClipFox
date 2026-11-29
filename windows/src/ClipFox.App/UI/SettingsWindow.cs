@@ -218,13 +218,14 @@ internal sealed class SettingsWindow : Window
         Section(p, "Apps");
         Text(p, "Ignore copies from these apps", "Separate with ;  Wildcards * and ? work. Example: keepass*.exe; 1password.exe", S.ExcludeApps, v => S.ExcludeApps = v.Trim());
         Text(p, "Only record copies from these apps", "Leave empty to record every app.", U.IncludeApps, v => U.IncludeApps = v.Trim());
-        Note(p, "Password managers that mark their copies as private (ExcludeClipboardContentFromMonitorProcessing, " +
-                "CanIncludeInClipboardHistory = 0, Clipboard Viewer Ignore) are always skipped.");
+        Note(p, "Copies that apps mark as private (ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory = 0, " +
+                "Clipboard Viewer Ignore), as password managers do, are always skipped, just as Windows clipboard history (Win+V) " +
+                "skips them. Copies marked only as \"don't sync to the cloud\" (Snipping Tool and many other apps) are recorded.");
         Section(p, "Import");
-        ActionButton(p, "Import from Ditto…", File.Exists(Paths.DittoDatabasePath)
-                ? $"Found {Paths.DittoDatabasePath}. Ditto itself isn't changed."
-                : "Choose a Ditto.db (default: %APPDATA%\\Ditto\\Ditto.db). Ditto itself isn't changed.",
-            "Import from Ditto…", () => App.Current?.OfferDittoImport(manual: true));
+        ActionButton(p, "Import history from another clipboard manager", File.Exists(Paths.ImportDatabasePath)
+                ? $"Found {Paths.ImportDatabasePath}. The other app's data isn't changed."
+                : $"Choose its database file (default: {Paths.ImportDatabasePath}). The other app's data isn't changed.",
+            LegacyNames.ImportFromLabel, () => App.Current?.OfferHistoryImport(manual: true));
         Section(p, "Statistics");
         try
         {
@@ -299,7 +300,7 @@ internal sealed class SettingsWindow : Window
             Row(p, title, description, stack);
         }
         Section(p, "Clipboard");
-        HotkeyRow("activate", "Open Quick Paste", "Ditto's default is Ctrl+`.");
+        HotkeyRow("activate", "Open Quick Paste", "Default: Ctrl+`.");
         HotkeyRow("textOnlyPaste", "Paste the clipboard as plain text", null);
         HotkeyRow("saveClipboard", "Save the current clipboard", "Records it even while disconnected.");
         HotkeyRow("newStickyNote", "New sticky note", null);
@@ -407,7 +408,7 @@ internal sealed class SettingsWindow : Window
         };
         var fp = new StackPanel { Orientation = Orientation.Horizontal };
         fp.Children.Add(folderText); fp.Children.Add(browse);
-        Row(p, "Sync folder", $"ClipFox keeps its files in a \"{SyncFolder.DirectoryName}\" folder inside it (an existing \"{SyncFolder.LegacyDirectoryName}\" folder is reused).", fp);
+        Row(p, "Sync folder", $"ClipFox keeps its files in a \"{SyncFolder.DirectoryName}\" folder inside it.", fp);
 
         Section(p, "Passphrase");
         var pass = new PasswordBox { Width = 220 };
@@ -527,7 +528,29 @@ internal sealed class SettingsWindow : Window
             ThumbnailCache.Clear();
             AppServices.ShowMessage($"Deleted {n} clips");
         }, danger: true);
-        ActionButton(p, "Logs", Paths.LogDir, "Open", () =>
+
+        Section(p, "Clipboard diagnostics");
+        var mon = AppServices.Monitor;
+        var detection = mon is null ? "not running"
+            : !mon.IsListening ? "off (recording is disconnected)"
+            : mon.ListenerRegistered ? "clipboard listener + 0.5 s polling" : "polling only (the clipboard listener could not be registered)";
+        Note(p, $"Change detection: {detection}. Changes seen: {System.Threading.Interlocked.Read(ref CaptureDiagnostics.ListenerEvents)} by the listener, " +
+                $"{System.Threading.Interlocked.Read(ref CaptureDiagnostics.PollEvents)} by polling. The last {CaptureDiagnostics.Capacity} capture decisions " +
+                "are listed below (format names and outcome only, never contents); they are also written to the log.");
+        static string DiagnosticsText()
+        {
+            var recent = CaptureDiagnostics.Recent();
+            return recent.Count == 0 ? "No clipboard changes seen since ClipFox started." : string.Join(Environment.NewLine, recent);
+        }
+        var diag = new TextBox
+        {
+            Text = DiagnosticsText(), IsReadOnly = true, FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 11,
+            TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 120, MaxHeight = 280, Margin = new Thickness(0, 4, 0, 8),
+        };
+        p.Children.Add(diag);
+        ActionButton(p, "Refresh the list", null, "Refresh", () => diag.Text = DiagnosticsText());
+        ActionButton(p, "Log folder", Paths.LogDir, "Open log folder", () =>
         {
             Directory.CreateDirectory(Paths.LogDir);
             Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.LogDir }, UseShellExecute = false });
@@ -555,8 +578,7 @@ internal sealed class SettingsWindow : Window
         p.Children.Add(new TextBlock { Text = $"Version {ver?.ToString(3)}", Style = (Style)FindResource("Secondary"), Margin = new Thickness(0, 2, 0, 12) });
         Note(p, "Clipboard history, Quick Paste, locked notes, sticky notes, screenshots and encrypted sync. The Windows edition of ClipFox " +
                 "for Mac: same data model and sync format, so both share history through a cloud folder.");
-        Note(p, "Based on Ditto by Scott Brogden (https://github.com/sabrogden/Ditto). ClipFox is free software under the GNU General Public " +
-                "License v3.0 (GPL-3.0); it comes with no warranty.");
+        Note(p, "ClipFox is free software under the GNU General Public License v3.0 (GPL-3.0); it comes with no warranty.");
         ActionButton(p, "Updates", "Opens the GitHub releases page. ClipFox never downloads anything by itself.", "Check for updates", () => TrayIcon.OpenUrl(TrayIcon.ReleasesUrl));
         ActionButton(p, "Source code and licence", null, "Open GitHub", () => TrayIcon.OpenUrl("https://github.com/NazmulGit/ClipFox"));
     }

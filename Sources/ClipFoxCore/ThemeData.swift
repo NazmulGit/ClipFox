@@ -1,6 +1,6 @@
 import Foundation
 
-/// A colour theme. `colors` maps upstream Ditto theme keys to "#RRGGBB" strings.
+/// A colour theme. `colors` maps theme colour keys (`ThemeFile.allowedKeys`) to "#RRGGBB" strings.
 /// An empty `colors` dictionary (the "System" theme) means: use native system colours.
 public struct ThemeSpec: Sendable, Equatable {
     public var name: String
@@ -27,6 +27,8 @@ public struct ThemeSpec: Sendable, Equatable {
 
 public enum ThemeData {
     public static let systemName = "System"
+    /// Name of the black built-in theme.
+    public static let darkerName = "Darker"
 
     private static func make(_ name: String, _ colors: [String: String]) -> ThemeSpec {
         let lum = colors["MainWindowBG"].flatMap { ThemeSpec.luminance(hex: $0) } ?? 1
@@ -35,7 +37,7 @@ public enum ThemeData {
 
     public static let system = ThemeSpec(name: systemName, colors: [:], isDark: false)
 
-    /// System first, then the 11 upstream themes.
+    /// System first, then the 11 colour themes (12 built-in themes in all).
     public static let all: [ThemeSpec] = [
         system,
         make("Classic", [
@@ -68,7 +70,7 @@ public enum ThemeData {
             "DescriptionWindowBG": "#FFFFE1",
             "DescriptionWindowText": "#000000"
         ]),
-        make("DarkerDitto", [
+        make(darkerName, [
             "CaptionLeft": "#000000",
             "CaptionRight": "#333333",
             "Border": "#000000",

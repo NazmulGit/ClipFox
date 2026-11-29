@@ -6,7 +6,7 @@
 //   FriendsEngine  listener (Bonjour), accept policy (LAN-only, <=4 conns, per-IP rate limit), client jobs. Net queue.
 //   FriendsService @MainActor facade (FriendsServicing): settings, Keychain passphrase, store/UI/pasteboard work.
 //
-// Security properties (see docs/kb/security-review-upstream.md): off by default, passphrase required, only
+// Security properties (see docs/kb/friends-protocol.md): off by default, passphrase required, only
 // private/link-local/loopback peers accepted, outbound connects only to hosts saved in Settings, no file transfer,
 // received formats filtered to a fixed allow-list, all allocation sizes capped by FriendsProtocol, no secret logging.
 
@@ -269,7 +269,7 @@ final class FriendsEngine: @unchecked Sendable {
                 onStatus?("Error: \(error.localizedDescription)", false); return
             }
             let svcName = FriendsNet.truncate(FriendsNet.sanitize(deviceName, maxChars: 63), bytes: 63)
-            l.service = NWListener.Service(name: svcName.isEmpty ? nil : svcName, type: "_dittomac._tcp")  // legacy Bonjour type kept so ClipFox and DittoMac 1.x peers still find each other
+            l.service = NWListener.Service(name: svcName.isEmpty ? nil : svcName, type: FriendsProtocol.bonjourServiceType)
             l.stateUpdateHandler = { [weak self, weak l] st in
                 guard let self = self, let l = l, self.listener === l else { return }
                 switch st {
@@ -445,7 +445,7 @@ final class FriendsService: FriendsServicing {
         applySettings()
         // Restart the listener only when enabled/port/deviceName actually changed (debounced: the port field
         // posts on every keystroke).
-        settingsObserver = NotificationCenter.default.addObserver(forName: .dittoSettingsChanged, object: nil, queue: .main) { [weak self] _ in
+        settingsObserver = NotificationCenter.default.addObserver(forName: .settingsChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.settingsMayHaveChanged() }
         }
     }

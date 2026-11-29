@@ -73,6 +73,31 @@ public class VaultCryptoTests
         Assert.False(VaultCrypto.ConstantTimeEquals([1, 2, 3], [1, 2, 4]));
         Assert.False(VaultCrypto.ConstantTimeEquals([1, 2], [1, 2, 3]));
     }
+
+    [Fact]
+    public void KeyWrappedBeforeTheRenameOpensAndIsUpgraded()
+    {
+        Assert.Equal("ClipFox vault wrap v1", Encoding.UTF8.GetString(VaultCrypto.WrapAad));
+        var dk = VaultCrypto.NewKey();
+        var salt = VaultCrypto.RandomBytes(VaultCrypto.SaltByteCount);
+        var kek = VaultCrypto.Pbkdf2("correct horse", salt, 1000, minimumIterations: 1000);
+        var legacy = new VaultCrypto.WrappedKey
+        {
+            Salt = salt, Iterations = 1000,
+            Wrapped = VaultCrypto.Seal(dk, kek, VaultCrypto.LegacyWrapAad),
+            Verifier = VaultCrypto.PasswordVerifier(kek, VaultCrypto.LegacyVerifierLabel),
+        };
+        var opened = VaultCrypto.UnlockWithPassword(legacy, "correct horse", minimumIterations: 1000);
+        Assert.Equal(dk, opened.Key);
+        Assert.NotNull(opened.Upgraded);
+        Assert.Equal(salt, opened.Upgraded!.Salt);
+        Assert.Equal(VaultCrypto.PasswordVerifier(kek), opened.Upgraded.Verifier);
+        var again = VaultCrypto.UnlockWithPassword(VaultCrypto.WrappedKey.Decode(opened.Upgraded.Encoded()), "correct horse", minimumIterations: 1000);
+        Assert.Equal(dk, again.Key);
+        Assert.Null(again.Upgraded);
+        Assert.Equal(VaultException.Reason.WrongPassword,
+            Assert.Throws<VaultException>(() => VaultCrypto.UnlockWithPassword(legacy, "wrong horse!", minimumIterations: 1000)).Kind);
+    }
 }
 
 public class VaultStoreTests

@@ -5,13 +5,13 @@ using static ClipFox.Core.Tests.TestUtil;
 
 namespace ClipFox.Core.Tests;
 
-public class WindowsDittoImportTests
+public class HistoryImportTests
 {
-    /// Synthetic Ditto.db with the upstream Windows schema subset (no clipOrder / lastPasteDate columns).
-    private static string MakeDittoDb(string dir)
+    /// Synthetic source database with the Windows schema subset (no clipOrder / lastPasteDate columns).
+    private static string MakeSourceDb(string dir)
     {
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "Ditto.db");
+        var path = Path.Combine(dir, "history.db");
         using var c = new SqliteConnection($"Data Source={path};Pooling=False");
         c.Open();
         void Exec(string sql, params (string, object)[] p)
@@ -54,15 +54,15 @@ public class WindowsDittoImportTests
     }
 
     [Fact]
-    public void ImportsWindowsDittoDatabase()
+    public void ImportsWindowsHistoryDatabase()
     {
         var dir = TempDir();
         try
         {
-            var path = MakeDittoDb(dir);
+            var path = MakeSourceDb(dir);
             using var store = ClipStore.InMemory();
             var existing = store.CreateGroup("Work");   // reused by name
-            var detailed = WindowsDittoImport.ImportDetailed(path, store);
+            var detailed = HistoryImport.ImportDetailed(path, store);
             Assert.Equal(5, detailed.ClipsImported);
             Assert.Equal(1, detailed.GroupsCreated);   // "Sub" only
             Assert.Equal(1, detailed.Skipped);          // CF_DIB only
@@ -91,7 +91,7 @@ public class WindowsDittoImportTests
             Assert.Equal(-1, all.Single(c => c.Text == "orphan parent").ParentId);
 
             // second import: everything at top level is a duplicate now; contract tuple counts them as skipped
-            var (imported, skipped) = WindowsDittoImport.Import(path, store);
+            var (imported, skipped) = HistoryImport.Import(path, store);
             Assert.Equal(1, imported);    // the clip inside "Sub" is not deduped (clips in groups never are)
             Assert.Equal(5, skipped);
             // the source is opened read-only and is unchanged
@@ -112,10 +112,10 @@ public class WindowsDittoImportTests
             new("CF_TEXT", Encoding.ASCII.GetBytes("ansi\0")),
             new("CF_UNICODETEXT", [.. Encoding.Unicode.GetBytes("uni"), 0, 0, (byte)'x', 0]),
         };
-        var output = WindowsDittoImport.ConvertWindowsFormats(formats);
+        var output = HistoryImport.ConvertWindowsFormats(formats);
         Assert.Single(output);
         Assert.Equal("uni", Encoding.UTF8.GetString(output[0].Data));
-        Assert.Empty(WindowsDittoImport.ConvertWindowsFormats([new("CF_BITMAP", [1])]));
+        Assert.Empty(HistoryImport.ConvertWindowsFormats([new("CF_BITMAP", [1])]));
     }
 
     [Fact]
@@ -134,9 +134,10 @@ public class WindowsDittoImportTests
                 cmd.ExecuteNonQuery();
             }
             using var store = ClipStore.InMemory();
-            Assert.Throws<InvalidDataException>(() => WindowsDittoImport.Import(path, store));
-            Assert.Throws<FileNotFoundException>(() => WindowsDittoImport.Import(Path.Combine(dir, "missing.db"), store));
-            Assert.EndsWith(Path.Combine("Ditto", "Ditto.db"), WindowsDittoImport.DefaultPath);
+            Assert.Throws<InvalidDataException>(() => HistoryImport.Import(path, store));
+            Assert.Throws<FileNotFoundException>(() => HistoryImport.Import(Path.Combine(dir, "missing.db"), store));
+            Assert.Equal(LegacyNames.ImportDatabaseDefaultPath, HistoryImport.DefaultPath);
+            Assert.EndsWith(".db", HistoryImport.DefaultPath);
         }
         finally
         {

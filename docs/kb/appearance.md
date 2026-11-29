@@ -1,6 +1,6 @@
-# Appearance and customization (v1.2)
+# Appearance and customization
 
-Preferences › Appearance (`UI/PreferencesAppearance.swift`). Every change posts `.dittoSettingsChanged`; the popup
+Preferences › Appearance (`UI/PreferencesAppearance.swift`). Every change posts `.settingsChanged`; the popup
 (`QuickPasteController.applySettings` + reload), the status item and `AppDelegate` (`AppearanceManager.apply`)
 apply it immediately — no restart.
 
@@ -21,19 +21,19 @@ default comfortable) · `rowCornerRadius` (0–14, default 7; 0 = classic edge-t
 System theme rows then use one flat colour instead of alternating) · `popupMaterial` (opaque/translucent) ·
 `firstTenStyle` (plain/badge/keycap, default badge) · `menuBarIconSymbol` (validated against `MenuBarIcon.symbols`) ·
 `menuBarDimWhenDisconnected` (on) · `menuBarShowRecentCount` (off; badge = `copyCountTotal − menuBarCountBaseline`,
-baseline reset when Quick Paste opens) · `restoreDesktopNotes` (on). Theme, font and popup size keep their v1.0 keys
-(`themeName`, `fontName`, `fontSize`, `popupWidth`, `popupHeight`); the theme / font controls moved from General to
-Appearance.
+baseline reset when Quick Paste opens) · `restoreDesktopNotes` (on). Theme, font and popup size use the keys
+`themeName`, `fontName`, `fontSize`, `popupWidth` and `popupHeight`; their controls are on the Appearance tab.
 
 ## Row metrics
 `RowDensity.metrics`: vertical padding 2/5/9, horizontal padding 6/9/11, selection inset 3×1 / 5×1.5 / 6×2, accessory
 gap 5/7/9, minimum height 20/26/34 pt. Row height = `lineHeight × lines + 2 × (vPad + insetY)`, rounded up.
 
 ## Custom themes
-- JSON: `{"format":"dittomac-theme","version":1,"name":"…","colors":{"MainWindowBG":"#RRGGBB",…}}`. The format id dates from
-  DittoMac and is kept so theme files stay interchangeable; import also accepts `"clipfox-theme"`.
+- JSON: `{"format":"clipfox-theme","version":1,"name":"…","colors":{"MainWindowBG":"#RRGGBB",…}}`. Only the
+  `clipfox-theme` format id is accepted. Saved custom themes written by earlier versions are rewritten in this format at
+  launch, and a stored selection of the dark built-in theme's previous name is upgraded to **Darker**.
 - `ThemeFile.parse`: ≤ 64 KB, must be a JSON object with `colors`; unknown `format` or newer `version` rejected; only the
-  28 upstream keys accepted; values must be `#RGB/#RRGGBB/#RRGGBBAA` (normalised to `#RRGGBB`, alpha dropped);
+  28 theme colour keys ([themes.md](themes.md)) accepted; values must be `#RGB/#RRGGBB/#RRGGBBAA` (normalised to `#RRGGBB`, alpha dropped);
   ≤ 128 entries; at least one valid colour. Names: control characters, path separators and leading dots removed,
   whitespace collapsed, ≤ 40 characters, never empty. File names: ASCII slug + `.json`. A name equal to a built-in
   gets " (Custom)".
@@ -47,7 +47,7 @@ gap 5/7/9, minimum height 20/26/34 pt. Row height = `lineHeight × lines + 2 × 
 Rounded inset selection (radius setting), hairline dividers, first-ten badges/keycaps, right-aligned relative time,
 rounded thumbnails, subtle format symbols, bottom bar with separator, lock button, gear and More. Translucent material
 puts an `NSVisualEffectView` (`.popover`, behind-window) under the content and stops drawing row backgrounds.
-Fixed a launch bug: the async split position no longer un-hides a groups sidebar the user turned off.
+The async split position never un-hides a groups sidebar the user turned off.
 
 ## Offscreen proofs
 `ClipFox --render-ui-proofs <dir>` (`UI/UIProofRenderer.swift`) renders the popup (light, dark, unlocked, Nord),

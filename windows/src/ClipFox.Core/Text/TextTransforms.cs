@@ -1,4 +1,4 @@
-// Special-paste text transforms, matching upstream Ditto (OleClipSource.cpp). Port of TextTransforms.swift.
+// Special-paste text transforms. Port of TextTransforms.swift (same results on macOS and Windows).
 // "Characters" are extended grapheme clusters (text elements), as in Swift.
 using System.Globalization;
 using System.Text;

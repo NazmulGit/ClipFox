@@ -15,12 +15,13 @@ using ClipFox.Core;
 namespace ClipFox.App.UI;
 
 /// <summary>
-/// The Quick Paste popup (Ditto's main window): search, virtualized clip list, groups sidebar, status bar.
+/// The Quick Paste popup (ClipFox's main window): search, virtualized clip list, groups sidebar, status bar.
 /// Opened by the "activate" hotkey at the caret/cursor; pastes into the window that was in front before it opened.
 /// </summary>
 public partial class QuickPasteWindow : Window
 {
-    private const int PageSize = 500;
+    private const int PageSize = QuickPasteQuery.PageSize;
+    private bool _staleWhileHidden;
 
     private readonly ObservableCollection<ClipRow> _rows = new();
     private readonly DispatcherTimer _searchTimer;
@@ -97,7 +98,16 @@ public partial class QuickPasteWindow : Window
             if (_backdrop) { Background = Brushes.Transparent; RootBorder.Background = Brushes.Transparent; }
         };
 
-        Store.Changed += (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) { _refreshTimer.Stop(); _refreshTimer.Start(); } });
+        // Visible: refresh shortly. Hidden: remember, and reload as soon as the popup is shown again.
+        Store.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsVisible) { _refreshTimer.Stop(); _refreshTimer.Start(); }
+            else _staleWhileHidden = true;
+        });
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && _staleWhileHidden) { _staleWhileHidden = false; Reload(keepSelection: false); }
+        };
         AppServices.Vault.Changed += () => Dispatcher.BeginInvoke(() =>
         {
             ThumbnailCache.Clear();
@@ -135,6 +145,7 @@ public partial class QuickPasteWindow : Window
             _target = fg;
             _targetName = SourceApps.DisplayName(SourceApps.FromWindow(fg));
         }
+        _staleWhileHidden = false;   // this method reloads below on every show
         if (!IsVisible)
         {
             if (AppServices.Ui.RevertToHistoryOnClose) _group = null;
@@ -234,29 +245,8 @@ public partial class QuickPasteWindow : Window
 
     // ================================================================== loading
 
-    private ClipFilter BuildFilter(int offset)
-    {
-        var ui = AppServices.Ui;
-        var s = AppServices.Settings;
-        var f = new ClipFilter
-        {
-            ParentId = _group,
-            ShowAllClipsInMainList = ui.ShowAllClipsInMainList,
-            ShowGroupsInMainList = _group is not null || ui.ShowGroupsInMainList,
-            Limit = PageSize,
-            Offset = offset,
-        };
-        var q = SearchBox.Text;
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            f.Search = new SearchQuery(q, s.SearchQueryMode)
-            {
-                SearchFullText = ui.SearchFullText,
-                SearchQuickPaste = ui.SearchQuickPasteText,
-            };
-        }
-        return f;
-    }
+    private ClipFilter BuildFilter(int offset) =>
+        QuickPasteQuery.Build(_group, SearchBox.Text, AppServices.Ui, AppServices.Settings, offset);
 
     private static ClipRowInfo Info(Clip c)
     {
@@ -400,7 +390,7 @@ public partial class QuickPasteWindow : Window
             var root = new GroupNode { Id = -1, Name = "History", Glyph = ClipRow.Glyph_History };
             foreach (var g in groups.OrderBy(g => g.Text, StringComparer.CurrentCultureIgnoreCase))
             {
-                var parent = g.ParentId != Ditto.TopLevelParent && nodes.TryGetValue(g.ParentId, out var p) && g.ParentId != g.Id ? p : null;
+                var parent = g.ParentId != ClipConstants.TopLevelParent && nodes.TryGetValue(g.ParentId, out var p) && g.ParentId != g.Id ? p : null;
                 (parent?.Children ?? root.Children).Add(nodes[g.Id]);
             }
             GroupTree.ItemsSource = new[] { root };
@@ -426,8 +416,8 @@ public partial class QuickPasteWindow : Window
     private void GoBack()
     {
         if (_group is not long g) return;
-        var parent = Store.Clip(g)?.ParentId ?? Ditto.TopLevelParent;
-        Navigate(parent == Ditto.TopLevelParent ? null : parent);
+        var parent = Store.Clip(g)?.ParentId ?? ClipConstants.TopLevelParent;
+        Navigate(parent == ClipConstants.TopLevelParent ? null : parent);
     }
 
     // ================================================================== search
@@ -510,7 +500,7 @@ public partial class QuickPasteWindow : Window
 
     private void List_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
-        // Typing a printable character in the list jumps to search, seeded with it (Ditto behaviour).
+        // Typing a printable character in the list jumps to search, seeded with it.
         if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0]) || e.Text == " ") return;
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return;
         SearchBox.Focus();
@@ -702,7 +692,7 @@ public partial class QuickPasteWindow : Window
     {
         var ids = SelectedIds();
         using var _ = AppServices.SuppressPopupAutoHide();
-        var id = ClipActions.NewGroup(_group ?? Ditto.TopLevelParent, this, ids);
+        var id = ClipActions.NewGroup(_group ?? ClipConstants.TopLevelParent, this, ids);
         if (id is not null) { LoadGroups(); Reload(keepSelection: false); }
         Activate();
     }
@@ -838,7 +828,7 @@ public partial class QuickPasteWindow : Window
 
         var groups = new MenuItem { Header = "Groups" };
         groups.Items.Add(Item("New group from selection…", NewGroupFromSelection, "F7"));
-        groups.Items.Add(Item("Move to top level", () => Store.Move(ids, Ditto.TopLevelParent), enabled: true));
+        groups.Items.Add(Item("Move to top level", () => Store.Move(ids, ClipConstants.TopLevelParent), enabled: true));
         try
         {
             var all = Store.Groups().OrderBy(g => g.Text, StringComparer.CurrentCultureIgnoreCase).Take(200).ToList();
@@ -873,7 +863,7 @@ public partial class QuickPasteWindow : Window
         var menu = new ContextMenu { PlacementTarget = MenuButton, Placement = PlacementMode.Bottom };
         menu.Items.Add(Item("New clip…", () => { HideForDialog(); ClipActions.NewClip(); }, "Ctrl+N"));
         menu.Items.Add(Item("New sticky note…", () => { HideForDialog(); ClipActions.NewStickyNote(); }, "Ctrl+Alt+N"));
-        menu.Items.Add(Item("New group…", () => { using var _ = AppServices.SuppressPopupAutoHide(); if (ClipActions.NewGroup(_group ?? Ditto.TopLevelParent, this) is not null) { LoadGroups(); Reload(true); } }));
+        menu.Items.Add(Item("New group…", () => { using var _ = AppServices.SuppressPopupAutoHide(); if (ClipActions.NewGroup(_group ?? ClipConstants.TopLevelParent, this) is not null) { LoadGroups(); Reload(true); } }));
         menu.Items.Add(new Separator());
         var mode = new MenuItem { Header = "Search mode" };
         foreach (var (title, value) in new[] { ("Wildcard", "wildcard"), ("Contains", "contains"), ("Regex", "regex") })

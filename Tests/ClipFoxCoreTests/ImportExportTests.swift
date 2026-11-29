@@ -24,7 +24,7 @@ import Testing
         return Data((header + pre + fragment + post).utf8) + Data([0])
     }
 
-    /// Builds a minimal Windows-Ditto-like database (no clipOrder / lastPasteDate columns).
+    /// Builds a minimal Windows-style database (no clipOrder / lastPasteDate columns).
     func makeWindowsDB(at path: String) throws {
         let db = try SQLiteDatabase(path: path)
         try db.exec("""
@@ -56,16 +56,16 @@ import Testing
         try data(5, "CF_UNICODETEXT", utf16le("orphan", nul: false))
     }
 
-    @Test func importsWindowsDittoDatabase() throws {
+    @Test func importsWindowsDatabase() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let src = dir.appendingPathComponent("Ditto.db")
+        let src = dir.appendingPathComponent("ClipFox.db")
         try makeWindowsDB(at: src.path)
 
         let store = try ClipStore.inMemory()
         let existing = try store.createGroup(name: "Work")   // reused by name
-        let summary = try ImportExport.importWindowsDitto(from: src, into: store)
+        let summary = try ImportExport.importWindowsDatabase(from: src, into: store)
         #expect(summary.clipsImported == 4)
         #expect(summary.skipped == 1)
         #expect(summary.groupsCreated == 1)   // "Sub" only
@@ -97,7 +97,7 @@ import Testing
         #expect(try store.data(clipID: orphan.id, type: ClipUTI.plainText) == Data("orphan".utf8))
 
         // importing again: top-level duplicates are bumped, not inserted
-        let again = try ImportExport.importWindowsDitto(from: src, into: store)
+        let again = try ImportExport.importWindowsDatabase(from: src, into: store)
         #expect(again.duplicates == 2)
         #expect(again.groupsCreated == 0)
     }

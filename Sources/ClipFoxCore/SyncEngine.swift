@@ -465,26 +465,57 @@ public struct SyncDeviceFile: Sendable, Equatable {
 }
 
 public struct SyncFolder: Sendable {
-    /// Sub-folder created inside the chosen cloud folder by ClipFox.
+    /// Sub-folder created inside the chosen cloud folder by ClipFox (macOS and Windows use the same name).
     public static let directoryName = "ClipFox Sync"
-    /// Sub-folder name used by DittoMac (ClipFox's former name). When a real folder with this name already exists in
-    /// the chosen cloud folder it keeps being used, so DittoMac 1.x Macs and ClipFox (macOS and Windows) share one
-    /// folder. The `.dmsync` format and its "DMSYNC1" magic are unchanged.
-    public static let legacyDirectoryName = "DittoMac Sync"
     public static let fileExtension = "dmsync"
-    /// The folder ClipFox reads and writes (`<chosen folder>/DittoMac Sync` if present, else `<chosen folder>/ClipFox Sync`).
+    /// The folder ClipFox reads and writes (normally `<chosen folder>/ClipFox Sync`).
     public let url: URL
 
     public init(directory: URL) { url = directory }
 
-    /// The sub-folder of `base` that sync uses: `base` itself when it already is a sync folder, an existing real
-    /// (non-symlink) "DittoMac Sync" folder, otherwise "ClipFox Sync". Pure path logic; nothing is created.
+    /// The sub-folder of `base` that sync uses: `base` itself when the user picked a sync folder directly, then
+    /// "ClipFox Sync" when anything by that name exists, then a real (non-symlink) folder with the name used by
+    /// earlier versions (only while it could not be renamed, see `upgradeLegacyDirectory`), otherwise "ClipFox Sync".
+    /// Pure path logic; nothing is created or renamed.
     public static func syncDirectory(inBase base: URL) -> URL {
         let name = base.lastPathComponent
-        if name == directoryName || name == legacyDirectoryName { return base }
-        let legacy = base.appendingPathComponent(legacyDirectoryName, isDirectory: true)
+        if name == directoryName || name == LegacyNames.syncFolderName { return base }
+        let current = base.appendingPathComponent(directoryName, isDirectory: true)
+        if entryExists(current) { return current }
+        let legacy = base.appendingPathComponent(LegacyNames.syncFolderName, isDirectory: true)
         if isRealDirectory(legacy) { return legacy }
-        return base.appendingPathComponent(directoryName, isDirectory: true)
+        return current
+    }
+
+    public enum LegacyDirectoryUpgrade: Equatable, Sendable {
+        /// No folder from earlier versions, or "ClipFox Sync" already exists (the other folder is left alone).
+        case nothingToDo
+        /// The folder used by earlier versions was renamed to "ClipFox Sync".
+        case renamed(URL)
+        /// The rename failed; the old folder keeps being used.
+        case failed(String)
+    }
+
+    /// Renames the sync folder used by earlier versions inside `base` to "ClipFox Sync" — once, only when it is a real
+    /// folder (never a symlink) and nothing named "ClipFox Sync" exists. Never overwrites or deletes anything; the
+    /// `.dmsync` files inside are untouched (other devices find them under the new name once they run 2.0.1).
+    @discardableResult
+    public static func upgradeLegacyDirectory(inBase base: URL) -> LegacyDirectoryUpgrade {
+        let name = base.lastPathComponent
+        guard name != directoryName, name != LegacyNames.syncFolderName else { return .nothingToDo }
+        let legacy = base.appendingPathComponent(LegacyNames.syncFolderName, isDirectory: true)
+        let current = base.appendingPathComponent(directoryName, isDirectory: true)
+        guard isRealDirectory(legacy), !entryExists(current) else { return .nothingToDo }
+        if renamex_np(legacy.path, current.path, UInt32(RENAME_EXCL)) != 0 {
+            let e = errno
+            return .failed(String(cString: strerror(e)) + " (errno \(e))")
+        }
+        return .renamed(current)
+    }
+
+    static func entryExists(_ url: URL) -> Bool {
+        var st = stat()
+        return lstat(url.path, &st) == 0
     }
 
     /// True for an existing directory that is not a symbolic link.
@@ -494,13 +525,16 @@ public struct SyncFolder: Sendable {
         return (st.st_mode & S_IFMT) == S_IFDIR
     }
 
-    /// `base` is the folder the user picked (it must already exist). The sync sub-folder (see `syncDirectory`) is
-    /// created (0700) when missing.
+    /// `base` is the folder the user picked (it must already exist). A sync folder left by earlier versions is renamed
+    /// first (`upgradeLegacyDirectory`); the sync sub-folder (see `syncDirectory`) is created (0700) when missing.
     public static func open(baseFolder base: URL, create: Bool = true) throws -> SyncFolder {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: base.path, isDirectory: &isDir), isDir.boolValue else {
             throw SyncError.folderMissing(base.path)
+        }
+        if case .failed(let reason) = upgradeLegacyDirectory(inBase: base) {
+            NSLog("ClipFox: could not rename the previous sync folder (%@); still using it", reason)
         }
         let dir = syncDirectory(inBase: base)
         let dirName = dir.lastPathComponent
@@ -731,7 +765,7 @@ public final class SyncEngine: @unchecked Sendable {
     static let fileReferenceTypes: Set<String> = [
         ClipUTI.fileURL, "NSFilenamesPboardType", "com.apple.pasteboard.promised-file-url",
         "com.apple.pasteboard.promised-file-content-type", "com.apple.NSFilePromiseItemMetaData",
-        "com.apple.pasteboard.promised-suggested-file-name", ClipUTI.internalMarker, ClipUTI.legacyInternalMarker,
+        "com.apple.pasteboard.promised-suggested-file-name", ClipUTI.internalMarker,
     ]
 
     static func includes(type: String, size: Int, _ o: SyncOptions) -> Bool {
@@ -770,8 +804,8 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     static func stickyFlags(_ c: Clip) -> String {
-        let v = c.parentID == Ditto.topLevelParent ? c.stickyClipOrder : c.stickyClipGroupOrder
-        if v == Ditto.stickySentinel { return "-" }
+        let v = c.parentID == ClipConstants.topLevelParent ? c.stickyClipOrder : c.stickyClipGroupOrder
+        if v == ClipConstants.stickySentinel { return "-" }
         return v > 0 ? "T" : "L"
     }
 
@@ -835,8 +869,8 @@ public final class SyncEngine: @unchecked Sendable {
         var resolved: [String: Int64] = [:]
         func resolve(_ uid: String, depth: Int = 0) throws -> Int64 {
             if let r = resolved[uid] { return r }
-            guard depth <= SyncLimits.maxGroupDepth, let g = groupsByUID[uid] else { return Ditto.topLevelParent }
-            let parent = try g.parentUID.map { try resolve($0, depth: depth + 1) } ?? Ditto.topLevelParent
+            guard depth <= SyncLimits.maxGroupDepth, let g = groupsByUID[uid] else { return ClipConstants.topLevelParent }
+            let parent = try g.parentUID.map { try resolve($0, depth: depth + 1) } ?? ClipConstants.topLevelParent
             let id: Int64
             if let existing = localGroups.first(where: { $0.parentID == parent && $0.text == g.name }) {
                 id = existing.id
@@ -861,7 +895,7 @@ public final class SyncEngine: @unchecked Sendable {
             if let cap = maxNewClips, newCount >= cap { summary.limited += 1; continue }
             let formats = sc.formats.filter { !Self.fileReferenceTypes.contains($0.type) }.map { ClipFormat(type: $0.type, data: $0.data) }
             guard !formats.isEmpty else { continue }
-            let parent = try sc.groupUID.map { try resolve($0) } ?? Ditto.topLevelParent
+            let parent = try sc.groupUID.map { try resolve($0) } ?? ClipConstants.topLevelParent
             var opts = ClipStore.AddOptions()
             opts.allowDuplicates = true
             opts.allowBackToBackDuplicates = true
@@ -885,7 +919,7 @@ public final class SyncEngine: @unchecked Sendable {
                 }
             }
             order.insert((sc.date, clip.clipOrder), at: p)
-            if parent == Ditto.topLevelParent { clip.clipGroupOrder = clip.clipOrder }
+            if parent == ClipConstants.topLevelParent { clip.clipGroupOrder = clip.clipOrder }
             try store.update(clip)
             st.index[sc.contentHash] = id
             st.imported[String(id)] = SyncImportedEntry(hash: sc.contentHash, crc: Int(clip.crc))

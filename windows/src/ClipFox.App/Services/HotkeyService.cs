@@ -164,10 +164,11 @@ internal sealed class HotkeyService : IHotkeyService, IDisposable
         catch { return $"0x{vk:X2}"; }
     }
 
-    // ------------------------------------------------------------------ per-clip shortcuts (Ditto encoding)
+    // ------------------------------------------------------------------ per-clip shortcuts (stored encoding)
 
     /// <summary>
-    /// Clip.Shortcut uses Ditto for Windows' encoding so imported Ditto databases keep their hotkeys:
+    /// Clip.Shortcut uses the Windows HOTKEYF-style encoding (also used by imported history databases, so their hotkeys
+    /// survive the import):
     /// low byte = virtual key, high byte = HOTKEYF flags (Shift 0x01, Ctrl 0x02, Alt 0x04, Ext 0x08) + Win 0x10 (ClipFox).
     /// </summary>
     public static Hotkey? DecodeClipShortcut(int value)

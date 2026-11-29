@@ -133,7 +133,7 @@ The overlay only depends on `DisplaySnapshot` values, so it can be driven with a
 with `cacheDisplay(in:to:)` into a bitmap — no window, no Screen Recording permission, no `CGRequestScreenCaptureAccess`.
 `ScreenshotService(state:capture:)` accepts any `ScreenCaptureProviding` for the same reason.
 
-## Behaviour notes (bug-fix pass after the v1.2 security review)
+## Behaviour notes (bug-fix pass after the security review in security-review-v12.md)
 * **Keys:** after a selection is made the canvas becomes first responder (`beginEditing`), and the overlay forwards `keyDown` to it, so tool letters (P, R, T …) work. Arrow keys nudge the *annotation* when one is selected, otherwise the selection (`CaptureSession.handleKey`); Esc and ⌘ shortcuts still go through the session first.
 * **Save:** the session ends only after a successful save. Cancelling the Save panel (or a write error) returns to the still-editable overlay; while the panel is up the overlays drop from screen-saver level so it is visible, and the "foreign modal window cancels the capture" guard is suspended.
 * **Custom colour:** "More colours…" is an in-overlay popover (swatch grid + hex field). `NSColorWell` / `NSColorPanel` were removed because the shared colour panel opens behind the screen-saver-level overlay.

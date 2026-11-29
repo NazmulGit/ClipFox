@@ -1,6 +1,7 @@
 // Export / import of clips:
-//  - `.clipfox` (formerly `.dittoclips`, still imported) = a standalone SQLite file with the ClipStore Main/Data schema;
-//  - import of a Windows Ditto `Ditto.db` (opened read-only, fixed SELECTs only);
+//  - `.clipfox` = a standalone SQLite file with the ClipStore Main/Data schema;
+//  - import of a ClipFox for Windows database (`ClipFox.db`, same Main/Data layout with Windows clipboard format
+//    names; opened read-only, fixed SELECTs only);
 //  - helpers for text export file names.
 
 import Foundation
@@ -16,10 +17,8 @@ public struct ImportSummary: Sendable, Equatable {
 public enum ImportExport {
     /// Extension written by Export Clips and Backup.
     public static let fileExtension = "clipfox"
-    /// Extension used by DittoMac (ClipFox's former name). Same format; still imported.
-    public static let legacyFileExtension = "dittoclips"
     /// Every extension Import Clips accepts.
-    public static let importFileExtensions = [fileExtension, legacyFileExtension]
+    public static let importFileExtensions = [fileExtension]
     /// Formats larger than this in an imported file are skipped (bounded memory per clip).
     public static let maxImportFormatBytes = 64 * 1024 * 1024
     /// Text columns (description, quick-paste text, format name) are truncated to this many characters.
@@ -44,7 +43,7 @@ public enum ImportExport {
         for c in Array(items.values) {
             var p = c.parentID
             var guardCount = 0
-            while p != Ditto.topLevelParent, items[p] == nil, guardCount < 1000, let g = try store.clip(id: p) {
+            while p != ClipConstants.topLevelParent, items[p] == nil, guardCount < 1000, let g = try store.clip(id: p) {
                 items[p] = g
                 p = g.parentID
                 guardCount += 1
@@ -64,16 +63,16 @@ public enum ImportExport {
             while !pending.isEmpty {
                 var next: [Clip] = []
                 for g in pending {
-                    let parentReady = g.parentID == Ditto.topLevelParent || items[g.parentID] == nil || map[g.parentID] != nil
+                    let parentReady = g.parentID == ClipConstants.topLevelParent || items[g.parentID] == nil || map[g.parentID] != nil
                     guard parentReady else { next.append(g); continue }
                     var copy = g
-                    copy.parentID = map[g.parentID] ?? Ditto.topLevelParent
+                    copy.parentID = map[g.parentID] ?? ClipConstants.topLevelParent
                     map[g.id] = try out.insertRaw(copy, formats: [])
                 }
                 if next.count == pending.count {   // cycle: flatten the rest to top level
                     for g in next {
                         var copy = g
-                        copy.parentID = Ditto.topLevelParent
+                        copy.parentID = ClipConstants.topLevelParent
                         map[g.id] = try out.insertRaw(copy, formats: [])
                     }
                     next.removeAll()
@@ -82,7 +81,7 @@ public enum ImportExport {
             }
             for c in items.values.filter({ !$0.isGroup }).sorted(by: { $0.clipOrder < $1.clipOrder }) {
                 var copy = c
-                copy.parentID = map[c.parentID] ?? Ditto.topLevelParent
+                copy.parentID = map[c.parentID] ?? ClipConstants.topLevelParent
                 copy.shortcut = 0
                 copy.globalShortcut = false
                 _ = try out.insertRaw(copy, formats: try store.formats(clipID: c.id))
@@ -95,19 +94,19 @@ public enum ImportExport {
 
     // MARK: - import
 
-    /// Imports a `.clipfox` (or legacy `.dittoclips`) file produced by `exportClips`.
+    /// Imports a `.clipfox` file produced by `exportClips`.
     public static func importClips(from url: URL, into store: ClipStore) throws -> ImportSummary {
         let src = try openUntrusted(url)
         return try ingest(src, into: store, maxFormatBytes: maxImportFormatBytes) { formats in formats }
     }
 
-    /// Imports a Windows Ditto database (`Ditto.db`). Text, RTF, HTML and PNG formats are converted;
+    /// Imports a ClipFox for Windows database (`ClipFox.db`). Text, RTF, HTML and PNG formats are converted;
     /// everything else is skipped. Groups are recreated (reused when one with the same name exists).
-    public static func importWindowsDitto(from url: URL, into store: ClipStore) throws -> ImportSummary {
-        try importWindowsDitto(from: url, into: store, maxFormatBytes: maxImportFormatBytes)
+    public static func importWindowsDatabase(from url: URL, into store: ClipStore) throws -> ImportSummary {
+        try importWindowsDatabase(from: url, into: store, maxFormatBytes: maxImportFormatBytes)
     }
 
-    static func importWindowsDitto(from url: URL, into store: ClipStore, maxFormatBytes: Int) throws -> ImportSummary {
+    static func importWindowsDatabase(from url: URL, into store: ClipStore, maxFormatBytes: Int) throws -> ImportSummary {
         let src = try openUntrusted(url)
         return try ingest(src, into: store, maxFormatBytes: maxFormatBytes, convert: convertWindowsFormats)
     }
@@ -200,7 +199,7 @@ public enum ImportExport {
             var next: [SourceRow] = []
             for g in pending {
                 if !groupIDs.contains(g.parentID) || g.parentID == g.id {
-                    try place(g, parent: Ditto.topLevelParent)
+                    try place(g, parent: ClipConstants.topLevelParent)
                 } else if let p = map[g.parentID] {
                     try place(g, parent: p)
                 } else {
@@ -208,7 +207,7 @@ public enum ImportExport {
                 }
             }
             if next.count == pending.count {   // cycle in source data: flatten
-                for g in next { try place(g, parent: Ditto.topLevelParent) }
+                for g in next { try place(g, parent: ClipConstants.topLevelParent) }
                 next.removeAll()
             }
             pending = next
@@ -225,7 +224,7 @@ public enum ImportExport {
             }
             formats = convert(formats)
             guard !formats.isEmpty else { summary.skipped += 1; continue }
-            let parent = map[row.parentID] ?? Ditto.topLevelParent
+            let parent = map[row.parentID] ?? ClipConstants.topLevelParent
             var description = row.text
             if description.isEmpty {
                 if let t = formats.first(where: { $0.type == ClipUTI.plainText }) {

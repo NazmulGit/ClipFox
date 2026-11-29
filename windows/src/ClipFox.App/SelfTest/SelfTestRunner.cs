@@ -5,7 +5,9 @@ using System.Text;
 using ClipFox.App.Infrastructure;
 using ClipFox.App.Interop;
 using ClipFox.App.Services;
+using ClipFox.App.UI;
 using ClipFox.Core;
+using System.Windows.Threading;
 
 namespace ClipFox.App.SelfTest;
 
@@ -42,9 +44,9 @@ internal static class SelfTestRunner
             Check("CfHtml round trip", CfHtmlRoundTrip);
             Check("Image: PNG → DIB → PNG", ImageRoundTrip);
             Check("Wildcard app matcher", Wildcards);
-            Check("Clip shortcut encoding (Ditto format)", ShortcutEncoding);
+            Check("Clip shortcut encoding (HOTKEYF format)", ShortcutEncoding);
             Check("Settings save / load", () => SettingsRoundTrip(tempDir));
-            Check("Message-only window", () =>
+            Check("Hidden message window", () =>
             {
                 window = new MessageWindow("ClipFoxSelfTest");
                 return window.Handle != IntPtr.Zero ? "hwnd created" : throw new Exception("no handle");
@@ -55,6 +57,7 @@ internal static class SelfTestRunner
                 Check("Clipboard: write text / HTML / PNG with marker, read back", () => ClipboardRoundTrip(w.Handle));
                 Check("Hotkey: register + unregister on the message window", () => HotkeyRoundTrip(w));
             }
+            Check("Clipboard capture end to end (real monitor, as the app wires it)", () => CaptureEndToEnd(tempDir));
             Check("Monitors: enumerate + BitBlt 1×1", ScreenCapture);
             Check("Credential Manager: write / read / delete", CredentialRoundTrip);
         }
@@ -276,11 +279,232 @@ internal static class SelfTestRunner
             // Password-manager semantics: concealed writes carry the exclusion formats.
             Assert(ClipboardIO.Write(hwnd, new ClipboardPayload { Text = "concealed", Concealed = true }), "concealed write failed");
             Assert(Native.IsClipboardFormatAvailable(ClipFormats.ExcludeFromMonitor), "exclusion format missing");
+            foreach (var f in new[] { ClipFormats.Png, ClipFormats.Rtf, ClipFormats.Html })
+                Assert(f >= 0xC000 && ClipFormats.IsHGlobalFormat(f), $"registered format {ClipFormats.Name(f)} not treated as HGLOBAL");
             return "text, HTML Format, PNG + DIB, marker and exclusion formats ok";
         }
         finally
         {
             ClipboardIO.Restore(hwnd, backup);
+        }
+    }
+
+    // ------------------------------------------------------------------ end-to-end capture
+
+    /// <summary>Pumps this (STA, UI) thread's dispatcher until <paramref name="done"/> or the timeout.</summary>
+    private static bool PumpUntil(Func<bool> done, TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!done())
+        {
+            if (sw.Elapsed > timeout) return false;
+            var frame = new DispatcherFrame();
+            var t = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(20) };
+            t.Tick += (_, _) => { t.Stop(); frame.Continue = false; };
+            t.Start();
+            Dispatcher.PushFrame(frame);
+        }
+        return true;
+    }
+
+    private static T Wait<T>(Task<T> task, string what)
+    {
+        if (!PumpUntil(() => task.IsCompleted, TimeSpan.FromSeconds(15))) throw new TimeoutException($"{what} timed out");
+        return task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>Plain Win32 clipboard write (EmptyClipboard + SetClipboardData per format) from the calling thread.</summary>
+    private static bool RawWrite(IntPtr hwnd, params (uint Format, byte[] Data)[] items)
+    {
+        if (!ClipboardIO.TryOpen(hwnd)) return false;
+        try
+        {
+            if (!Native.EmptyClipboard()) return false;
+            foreach (var (format, data) in items)
+            {
+                var h = ClipboardIO.ToHGlobal(data);
+                if (h == IntPtr.Zero) return false;
+                if (Native.SetClipboardData(format, h) == IntPtr.Zero) { Native.GlobalFree(h); return false; }
+            }
+            return true;
+        }
+        finally { Native.CloseClipboard(); }
+    }
+
+    private static byte[] Dword(uint v) => BitConverter.GetBytes(v);
+
+    /// <summary>OLE data object that renders its text only when asked (delayed rendering through OleSetClipboard).</summary>
+    private sealed class LazyTextDataObject(string text) : System.Windows.IDataObject
+    {
+        public int Renders;
+        private static bool IsText(string f) => f == System.Windows.DataFormats.UnicodeText;
+        public object? GetData(string format) => GetData(format, true);
+        public object? GetData(Type format) => null;
+        public object? GetData(string format, bool autoConvert)
+        {
+            if (!IsText(format)) return null;
+            Interlocked.Increment(ref Renders);
+            return text;
+        }
+        public bool GetDataPresent(string format) => IsText(format);
+        public bool GetDataPresent(Type format) => false;
+        public bool GetDataPresent(string format, bool autoConvert) => IsText(format);
+        public string[] GetFormats() => [System.Windows.DataFormats.UnicodeText];
+        public string[] GetFormats(bool autoConvert) => GetFormats();
+        public void SetData(object data) => throw new NotSupportedException();
+        public void SetData(string format, object data) => throw new NotSupportedException();
+        public void SetData(Type format, object data) => throw new NotSupportedException();
+        public void SetData(string format, object data, bool autoConvert) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// The user-facing capture path, end to end on a real desktop: the monitor is created exactly as App.OnStartup
+    /// does (new MessageWindow, new ClipboardMonitor, ApplySettings with default settings) on this STA thread, while a
+    /// separate STA thread writes the clipboard the way other apps do. Each case must be stored (or skipped for the
+    /// right reason) within 3 s, and the stored clips must be returned by the Quick Paste window's own query.
+    /// </summary>
+    private static string CaptureEndToEnd(string dir)
+    {
+        var (oldStore, oldSettings, oldUi) = (AppServices.Store, AppServices.Settings, AppServices.Ui);
+        using var writer = new StaWorker("ClipFox self-test writer");
+        var backup = Wait(writer.Run(() => ClipboardIO.Backup(writer.Hwnd)), "clipboard backup");
+        if (backup is null) throw new SkipException("clipboard is held by another process");
+
+        var store = new ClipStore(Path.Combine(dir, "capture.db"));
+        AppServices.Store = store;
+        AppServices.Settings = new AppSettings();
+        AppServices.Ui = new UiSettings();
+        CaptureDiagnostics.Clear();
+        MessageWindow? window = null;
+        ClipboardMonitor? monitor = null;
+        var report = new List<string>();
+        try
+        {
+            window = new MessageWindow();
+            monitor = new ClipboardMonitor(window);
+            monitor.ApplySettings();
+            Assert(monitor.IsListening, "the monitor did not start");
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            PumpUntil(() => false, TimeSpan.FromMilliseconds(300));
+
+            int Count() => store.Clips(new ClipFilter { Limit = 0 }).Count;
+
+            void Case(string name, Func<bool> write, string? expectStoredText = null, (int W, int H)? expectImage = null, string? expectSkip = null)
+            {
+                int before = Count();
+                long decisions = CaptureDiagnostics.Total;
+                Assert(Wait(writer.Run(write), name), $"{name}: writing the clipboard failed");
+                bool decided = PumpUntil(() => CaptureDiagnostics.Total > decisions && (expectSkip is not null || Count() > before),
+                    TimeSpan.FromSeconds(3));
+                var last = CaptureDiagnostics.Latest()?.Decision ?? "(none)";
+                if (expectSkip is not null)
+                {
+                    Assert(decided, $"{name}: no capture decision within 3 s (listener {CaptureDiagnostics.ListenerEvents}, poll {CaptureDiagnostics.PollEvents})");
+                    Assert(last.Contains(expectSkip, StringComparison.Ordinal), $"{name}: expected a skip ({expectSkip}), got \"{last}\"");
+                    Assert(Count() == before, $"{name}: content was stored but must be skipped");
+                    report.Add($"{name}: skipped");
+                    return;
+                }
+                Assert(decided, $"{name}: not stored within 3 s; last decision \"{last}\" (listener {CaptureDiagnostics.ListenerEvents}, poll {CaptureDiagnostics.PollEvents})");
+                Assert(Count() == before + 1, $"{name}: expected one new clip, store has {Count() - before}");
+                var clip = store.Clips(new ClipFilter { Limit = 1 })[0];
+                if (expectStoredText is not null)
+                {
+                    var data = store.Data(clip.Id, ClipTypes.PlainText);
+                    Assert(data is not null && Encoding.UTF8.GetString(data) == expectStoredText, $"{name}: stored text differs");
+                }
+                if (expectImage is { } size)
+                {
+                    var png = store.Data(clip.Id, ClipTypes.Png);
+                    Assert(png is not null && ImageConvert.PngSize(png) == size, $"{name}: stored image missing or wrong size");
+                }
+                report.Add($"{name}: stored");
+            }
+
+            const string plain = "ClipFox capture test: plain Unicode text ✓";
+            const string forms = "ClipFox capture test: WinForms Clipboard.SetText";
+            const string noCloud = "ClipFox capture test: CanUploadToCloudClipboard = 0";
+            const string delayed = "ClipFox capture test: OLE delayed rendering";
+            var hwnd = writer.Hwnd;
+
+            Case("(a) Unicode text", () => RawWrite(hwnd, (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z(plain))), expectStoredText: plain);
+            Case("(a2) WinForms SetText", () =>
+            {
+                for (int i = 0; ; i++)
+                {
+                    try { System.Windows.Forms.Clipboard.SetText(forms); return true; }
+                    catch (ExternalException) when (i < 10) { Thread.Sleep(50); }
+                }
+            }, expectStoredText: forms);
+            Case("(b) text + CanUploadToCloudClipboard=0", () => RawWrite(hwnd,
+                (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z(noCloud)), (ClipFormats.CanUploadToCloud, Dword(0))), expectStoredText: noCloud);
+
+            var shot = TestPng(5, 4);
+            var (shotDib, _) = ImageConvert.ToDibs(shot);
+            Assert(shotDib is not null, "test DIB");
+            Case("(c) PNG + CF_DIB (Snipping Tool style)", () => RawWrite(hwnd,
+                (ClipFormats.Png, shot), (Native.CF_DIB, shotDib!), (ClipFormats.CanUploadToCloud, Dword(0))), expectImage: (5, 4));
+
+            byte[]? directDib = null;
+            Case("(d) CF_BITMAP only", () =>
+            {
+                var bits = new byte[6 * 3 * 4];
+                for (int i = 0; i < bits.Length; i += 4) { bits[i] = 0x40; bits[i + 1] = 0xC0; bits[i + 2] = 0x10; }
+                var hbmp = Native.CreateBitmap(6, 3, 1, 32, bits);
+                if (hbmp == IntPtr.Zero || !ClipboardIO.TryOpen(hwnd)) return false;
+                try
+                {
+                    if (!Native.EmptyClipboard()) return false;
+                    if (Native.SetClipboardData(Native.CF_BITMAP, hbmp) == IntPtr.Zero) { Native.DeleteObject(hbmp); return false; }
+                    // Also exercise the GetDIBits fallback directly (Windows may synthesize CF_DIB for the monitor).
+                    directDib = ClipboardIO.ReadBitmapAsDib(ClipboardIO.MaxFormatBytes, new ClipboardSnapshot());
+                    return true;
+                }
+                finally { Native.CloseClipboard(); }
+            }, expectImage: (6, 3));
+            Assert(directDib is not null && ImageConvert.DibToPng(directDib) is { } dp && ImageConvert.PngSize(dp) == (6, 3), "CF_BITMAP → DIB (GetDIBits) failed");
+
+            var lazy = new LazyTextDataObject(delayed);
+            Case("(e) OLE data object, delayed rendering", () =>
+            {
+                for (int i = 0; ; i++)
+                {
+                    try { System.Windows.Clipboard.SetDataObject(lazy, copy: false); return true; }
+                    catch (ExternalException) when (i < 10) { Thread.Sleep(50); }
+                }
+            }, expectStoredText: delayed);
+            Assert(lazy.Renders > 0, "(e) the data object was never asked to render");
+
+            Case("(f) CanIncludeInClipboardHistory=0", () => RawWrite(hwnd,
+                (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z("private: must not be stored")), (ClipFormats.CanIncludeInHistory, Dword(0))),
+                expectSkip: "CanIncludeInClipboardHistory=0");
+            Case("(g) ClipFox's own marker", () => ClipboardIO.Write(hwnd, new ClipboardPayload { Text = "own write: must not be stored" }),
+                expectSkip: "own write");
+            Case("(h) ExcludeClipboardContentFromMonitorProcessing", () => RawWrite(hwnd,
+                (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z("excluded: must not be stored")), (ClipFormats.ExcludeFromMonitor, Dword(1))),
+                expectSkip: "ExcludeClipboardContentFromMonitorProcessing");
+
+            // Exactly the expected clips, and the Quick Paste window's query (after Show) returns them newest first.
+            Assert(Count() == 6, $"store has {Count()} clips, expected 6");
+            var shown = store.Clips(QuickPasteQuery.Build(null, "", AppServices.Ui, AppServices.Settings));
+            Assert(shown.Count == 6, $"Quick Paste query returns {shown.Count} clips, expected 6");
+            Assert(shown[0].Text == delayed && shown[^1].Text == plain, "Quick Paste order is not newest first");
+            Assert(shown.Any(c => c.Text == noCloud) && shown.Any(c => c.Text == forms), "Quick Paste query misses a clip");
+            return $"{string.Join("; ", report)}; Quick Paste query ok; listener events {CaptureDiagnostics.ListenerEvents}, " +
+                   $"poll events {CaptureDiagnostics.PollEvents}, listener registered {monitor.ListenerRegistered}";
+        }
+        finally
+        {
+            monitor?.Dispose();
+            window?.Dispose();
+            try { Wait(writer.Run(() => { ClipboardIO.Restore(writer.Hwnd, backup); return true; }), "clipboard restore"); } catch { }
+            AppServices.Store = oldStore;
+            AppServices.Settings = oldSettings;
+            AppServices.Ui = oldUi;
+            store.Dispose();
+            CaptureDiagnostics.Clear();
         }
     }
 
