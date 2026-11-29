@@ -4,6 +4,12 @@ All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [2.0.1] - 2026-11-29
+### Fixed (Windows)
+- Every normal copy is recorded again (text, images, other screenshot tools), matching Win+V; copies marked
+  "don't upload to cloud clipboard" are no longer skipped; real hidden listener window + change-counter fallback;
+  PNG/DIB/DIBV5/bitmap decoding; Clipboard diagnostics page; end-to-end capture test on Windows CI.
+- History database file is fully closed on shutdown (SQLite commands are disposed with their readers).
+
 Brand cleanup: all legacy names removed; database renamed to `ClipFox.db`; Keychain items and vault labels upgraded
 automatically; Friends protocol v3 (update all Macs).
 
