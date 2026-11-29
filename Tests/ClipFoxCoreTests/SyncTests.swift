@@ -467,11 +467,15 @@ private func sealRaw(_ compressed: Data, passphrase: String = pass, iterations: 
         let folder = try SyncFolder.open(baseFolder: tmp)
         let req = request("My Mac/2", backupKeep: 2)
         var written: [String] = []
+        // Backups are per *local* calendar day, so anchor the test times at local 10:00/11:00 — otherwise the
+        // result depends on the machine's time zone (CI runs in UTC).
+        let dayStart = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: base))
         for day in 0..<4 {
-            let rep = ea.run(folder: folder, passphrase: pass, request: req, now: Date(timeIntervalSince1970: base + Double(day) * 86_400 + 3600))
+            let morning = Calendar.current.date(byAdding: DateComponents(day: day, hour: 10), to: dayStart)!
+            let rep = ea.run(folder: folder, passphrase: pass, request: req, now: morning)
             if let f = rep.backupFile { written.append(f) }
             // same day again: no second backup
-            #expect(ea.run(folder: folder, passphrase: pass, request: req, now: Date(timeIntervalSince1970: base + Double(day) * 86_400 + 7200)).backupFile == nil)
+            #expect(ea.run(folder: folder, passphrase: pass, request: req, now: morning.addingTimeInterval(3600)).backupFile == nil)
         }
         #expect(written.count == 4)
         let backups = try FileManager.default.contentsOfDirectory(atPath: folder.url.path).filter { $0.hasPrefix("backup-") }.sorted()
