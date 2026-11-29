@@ -3,7 +3,9 @@
 # into Resources/AppIcon.icns with iconutil.
 #
 # Outputs:
-#   docs/assets/icon.png        1024x1024 master PNG
+#   docs/assets/icon.png        1024x1024 master PNG (README)
+#   docs/assets/icon-1024.png   1024x1024 copy for other platforms (e.g. the Windows .ico)
+#   docs/assets/icon-256.png    256x256 PNG
 #   Resources/AppIcon.icns      app icon used by build_app.sh
 set -euo pipefail
 
@@ -11,10 +13,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 MASTER="${ROOT}/docs/assets/icon.png"
+ICON_1024="${ROOT}/docs/assets/icon-1024.png"
+ICON_256="${ROOT}/docs/assets/icon-256.png"
 ICNS="${ROOT}/Resources/AppIcon.icns"
 GENERATOR="${SCRIPT_DIR}/make_icon.swift"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/dittomac-icon.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/clipfox-icon.XXXXXX")"
 trap 'rm -rf "${WORK}"' EXIT
 
 mkdir -p "$(dirname "${MASTER}")" "$(dirname "${ICNS}")"
@@ -27,6 +31,9 @@ if ! swift "${GENERATOR}" "${MASTER}"; then
 fi
 
 [[ -s "${MASTER}" ]] || { echo "make_icon.sh: ${MASTER} was not created" >&2; exit 1; }
+
+cp "${MASTER}" "${ICON_1024}"
+sips -s format png -z 256 256 "${MASTER}" --out "${ICON_256}" >/dev/null
 
 ICONSET="${WORK}/AppIcon.iconset"
 mkdir -p "${ICONSET}"
@@ -55,4 +62,6 @@ iconutil -c icns "${ICONSET}" -o "${ICNS}"
 
 [[ -s "${ICNS}" ]] || { echo "make_icon.sh: ${ICNS} was not created" >&2; exit 1; }
 echo "Wrote ${MASTER}"
+echo "Wrote ${ICON_1024}"
+echo "Wrote ${ICON_256}"
 echo "Wrote ${ICNS}"

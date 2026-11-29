@@ -1,0 +1,192 @@
+# ClipFox for Windows: the app (`src/ClipFox.App`)
+
+WPF tray application (net10.0-windows10.0.19041.0, PerMonitorV2, WinForms only for `NotifyIcon`). It mirrors the
+macOS app (docs/FEATURES.md, docs/ARCHITECTURE.md) with Ditto-for-Windows keyboard habits (Ctrl instead of ⌘).
+Core logic (store, search, vault crypto, sync, transforms, Ditto import) lives in `ClipFox.Core` (CORE_API.md).
+
+Built and published from macOS (`EnableWindowsTargeting`), **never run during development**. Everything below that
+touches Win32 needs a manual pass on Windows (see the checklist at the end); `ClipFox.exe --self-test` covers the
+headless parts in CI.
+
+## Structure
+
+| Path | Role |
+|---|---|
+| `Program.cs` | `Main`: `--self-test` (before anything touches %APPDATA%), single instance, crash handlers, WinForms visual styles, `App.Run` |
+| `App.xaml(.cs)` | Startup wiring, hotkey registration, Ditto import offer, first run, exit/cleanup. `App.xaml` is a *Page* (no `StartupUri`); `ShutdownMode=OnExplicitShutdown` |
+| `Infrastructure/` | `Paths` (data/log/temp folders, user-only ACL, atomic writes), `Log` (no clip contents, 7-day rotation, crash reports), `SingleInstance` (mutex + event), `StartupRegistration` (HKCU Run) |
+| `Interop/Native.cs` | All P/Invoke declarations (clipboard, global memory, windows/focus, SendInput, monitors/DPI, hotkeys, DWM, GDI) |
+| `Interop/MessageWindow.cs` | Hidden message-only `HwndSource` (HWND_MESSAGE) shared by the clipboard listener and hotkeys |
+| `Interop/Focus.cs` (`WinFocus`) | Foreground restore (AttachThreadInput + ALT tap), release held modifiers, Ctrl+V via SendInput, caret position, work areas, DPI |
+| `Services/AppServices.cs` | Service locator (public surface used by the Screenshot agent): `Store`, `Settings`, `Hotkeys`, `Paste` (`CopyImage`/`PasteImage`), `Secrets`, `ShowMessage`, `ShowSettings`, `AddScreenshotToHistory`; plus `Ui`, `SettingsChanged`, `SaveSettings`, popup auto-hide suppression |
+| `Services/ClipboardIO.cs` | Raw Win32 clipboard read/write with retries, registered formats, ignore markers, DROPFILES, backup/restore (self-test) |
+| `Services/ClipboardMonitor.cs` | `AddClipboardFormatListener` → debounce → read (worker thread) → convert → Copy Rules → `AddClip` → retention |
+| `Services/PasteService.cs` | Paste formats, transforms, multi-paste, plain-text apps, locked-note unlock, send Ctrl+V; `IPasteService` |
+| `Services/HotkeyService.cs` | `RegisterHotKey` (MOD_NOREPEAT) on the message window; `IHotkeyService`; failure tracking; Ditto clip-shortcut encoding |
+| `Services/VaultService.cs`, `WindowsAuth.cs` | Locked notes: DPAPI + Windows Hello / Windows password, or PBKDF2 ClipFox password; auto-lock; reset |
+| `Services/SyncService.cs` | Core `SyncEngine` on a timer, passphrase in Credential Manager (`ClipFox/sync`) |
+| `Services/SecretStore.cs` | `ISecretStore` over Credential Manager (`ClipFox/<name>`), exposed as `AppServices.Secrets` |
+| `Services/ImageConvert.cs`, `ImageCaches.cs` | Capped PNG/DIB conversions, thumbnails (LRU), source-app icons |
+| `Services/RichText.cs` | RTF ↔ text / Markdown / minimal RTF via WPF's own RTF reader |
+| `Services/DragOut.cs` | Drag clips out (formats + temp file), staging cleanup |
+| `Services/UiSettings.cs` | Windows-only preferences in `app-settings.json` (see "Settings files") |
+| `UI/QuickPasteWindow.xaml(.cs)` | The popup |
+| `UI/ClipRow.cs` | List row view model (precomputed visibilities, lazy thumbnail / icon) |
+| `UI/ClipActions.cs` | Commands shared by popup, tray, notes (delete with locked flow, lock toggle, edit, preview, properties, save as, groups) |
+| `UI/ClipEditorWindow.cs`, `PreviewWindow.cs`, `PropertiesWindow.cs`, `StickyNotes.cs`, `HudWindow.cs`, `Dialogs.cs`, `HotkeyRecorder.cs` | Secondary windows and controls (built in code, themed) |
+| `UI/SettingsWindow.cs` | Settings (General, Quick Paste, Hotkeys, Screenshots, Security, Sync, Appearance, Advanced, About) |
+| `UI/TrayIcon.cs` | NotifyIcon + menu |
+| `UI/ThemeManager.cs`, `Themes/*.xaml` | Light/Dark palettes, accent, font size, density; Windows 11 control templates; DWM dark title bar, rounded corners, Mica/Acrylic |
+| `SelfTest/SelfTestRunner.cs` | `--self-test` |
+| `Screenshot/**` | Owned by the Screenshot agent (`ScreenshotService`, `ScreenshotSettingsPage`) |
+
+## Startup order (`App.OnStartup`)
+
+1. `Paths.EnsureDataDir()` (`%APPDATA%\ClipFox`, protected ACL: current user only), `AppSettings.Load(settings.json)`,
+   `UiSettings.Load(app-settings.json)`, `new ClipStore(ClipFox.db)` (failure → message box, exit 1).
+2. `ShowMessage` → HUD, `ShowSettings` → Settings window, `ThemeManager.Initialize()`, purge drag staging.
+3. `MessageWindow` → `HotkeyService` → `PasteService` → `VaultService` → `ClipboardMonitor` (starts if connected) → `SyncService`.
+4. `QuickPasteWindow` (hidden), `TrayIcon`.
+5. `ScreenshotService.Initialize()`, `RegisterHotkeys()` (activate, textOnlyPaste, saveClipboard, newStickyNote, global
+   clip hotkeys, then `ScreenshotService.RegisterHotkeys()`); a HUD warns about combinations another app owns.
+   `RegisterHotkeys` runs again whenever hotkeys change in Settings.
+6. Restore desktop notes, retention now + every 15 min, listen for second-instance activation, first run
+   (Run key, welcome HUD), Ditto import offer (once, when `%APPDATA%\Ditto\Ditto.db` exists).
+
+Command line: `--background` (start silently in the tray; used by the Run key), `--self-test [--report <file>]`.
+A second launch sets `Local\ClipFox.Activate.<SID>` and exits; the running instance opens Quick Paste.
+
+## Settings files
+
+- `settings.json` — Core `AppSettings` (shared contract; the Screenshot agent's fields live in Core's partial file).
+- `app-settings.json` — `UiSettings`: things the contract doesn't carry and this assembly can't add to the sealed Core
+  class: include-apps, capture debounce, popup position/behaviour, search scopes and history, density, backdrop, row
+  options, vault method/auto-lock, sync folder/interval/device id/status, sticky-note colours/frames/open ids,
+  first-run flags, copy/paste counters. Unknown keys are preserved.
+- `vault.json` — `{method, dpapi}` (Windows account) or `{method, wrapped: VaultCrypto.WrappedKey}` (ClipFox password).
+  Never contains a plaintext key.
+- Secrets: Credential Manager generic credentials `ClipFox/sync` and `ClipFox/<name>` (`AppServices.Secrets`).
+
+## Keyboard map (Quick Paste)
+
+| Key | Action |
+|---|---|
+| Enter, double-click | Paste in the default format (group → open it). In search with an unapplied query: run the search |
+| Shift+Enter | Paste as plain text |
+| Alt+Shift+Enter | Paste as Markdown |
+| Ctrl+1 … Ctrl+9, Ctrl+0 | Paste position 1–10 (Ctrl+Alt+digit = plain text) |
+| Ctrl+C | Copy selection (in search with selected text: normal copy) |
+| Delete | Delete (confirm; groups always confirm; locked notes → "Unlock and delete…") |
+| Backspace (list, empty search, in a group) / Alt+Left / Alt+Up | Back to parent group |
+| Home (list, in a group) / Ctrl+Home | History |
+| Esc | Clear search, else close (focus returns to the previous app). Shift+Esc / Ctrl+W close |
+| Ctrl+F | Focus search; typing in the list starts a search |
+| Ctrl+Alt+F | Cycle search mode (wildcard → contains → regex) |
+| Up/Down/PgUp/PgDn in search | Move the list selection (Shift extends) |
+| Ctrl+G | Groups sidebar |
+| Ctrl+N / Ctrl+E | New clip / edit clip |
+| F3, Space (list) | Preview |
+| Alt+Enter, Ctrl+I | Properties |
+| F7, Ctrl+Shift+N | New group from selection |
+| Ctrl+L | Lock selection; when all are locked: remove lock |
+| Ctrl+Shift+L | Lock notes now |
+| Ctrl+Alt+N | New sticky note |
+| Ctrl+Space | Always on top (popup stays open when it loses focus) |
+| Ctrl+Shift+S | Save as… |
+| Ctrl+A | Select all (in search: select text) |
+| F5, Ctrl+R | Refresh |
+| Ctrl+, | Settings |
+| Clip / group shortcut (non-global) | Paste that clip / open that group |
+
+Global defaults: Ctrl+` Quick Paste (pressing it again closes the popup), PrintScreen / Ctrl+Shift+5 / Ctrl+Shift+3
+screenshots (Screenshot agent), text-only paste / save clipboard / new sticky note unset.
+
+## Interop notes
+
+- **Clipboard listener**: `AddClipboardFormatListener` on a message-only window. Updates are debounced
+  (`CaptureDebounceMs`, default 120 ms) and de-duplicated by `GetClipboardSequenceNumber`. Reads run on a worker thread
+  with `OpenClipboard(NULL)` and up to 12 retries (10 → 40 ms). Writes run on the UI thread with the message window as
+  owner (`EmptyClipboard` needs an owner). Only HGLOBAL formats are ever `GlobalLock`ed (GDI/metafile/private formats
+  are skipped). Per-format cap 64 MiB, plus `MaxClipSizeBytes` (rich extras dropped first).
+- **Ignore markers** (checked before any data is copied): `ClipFoxInternal` (our writes),
+  `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, `CanIncludeInClipboardHistory`=0,
+  `CanUploadToCloudClipboard`=0. Pasting/copying a locked note adds the last three exclusion formats.
+- **Formats**: CF_UNICODETEXT → `public.utf8-plain-text`; "Rich Text Format" → `public.rtf`; "HTML Format" →
+  `public.html` (fragment via `CfHtml.ExtractFragment(byte[])`, byte offsets); "PNG", else CF_DIBV5/CF_DIB → PNG
+  (header validated: size, planes, bpp, compression, palette, stride × height ≤ buffer; ≤ 30 000 px a side, 120 MP);
+  CF_HDROP → `public.file-url`. RTF-only copies get plain text derived by WPF's RTF reader; HTML-only copies via
+  `HtmlToMarkdown.PlainText`. Writes: CF_UNICODETEXT, RTF, HTML Format (`CfHtml.WrapBytes`), PNG + CF_DIBV5 (32-bpp,
+  alpha) + CF_DIB (24-bpp on white), CF_HDROP (DROPFILES, wide).
+- **Source app**: `GetClipboardOwner` → process (QueryFullProcessImageName), else the foreground window. Stored as the
+  exe name (`chrome.exe`). Include/exclude lists are `;`-separated wildcards on the name, the bare name or the path.
+- **Paste**: the popup records `GetForegroundWindow()` before showing (taskbar/desktop ignored). After writing the
+  clipboard: `SetForegroundWindow`; if refused, `AttachThreadInput` to the foreground and target threads + an ALT
+  key tap, `BringWindowToTop`, retry → wait 80 ms → key-up for any held Shift/Ctrl/Alt/Win → `SendInput` Ctrl+V
+  (`Marshal.SizeOf<INPUT>()` = 40 on 64-bit). If SendInput is blocked (UIPI: elevated target) the HUD says "press Ctrl+V".
+- **Hotkeys**: `RegisterHotKey(MOD_NOREPEAT)`; ids 1…0xBFFE; WM_HOTKEY handlers run via `BeginInvoke`. The shortcut
+  recorder releases all global hotkeys while recording (otherwise the combination never reaches it).
+- **Popup placement**: caret from `GetGUIThreadInfo` (`hwndCaret`/`rcCaret`, ClientToScreen), else cursor, else
+  previous position. The window is first moved onto the target monitor (so it adopts that DPI), then sized with
+  `GetDpiForWindow` and clamped to `rcWork` — all in physical pixels via `SetWindowPos`.
+- **Window chrome**: `WindowChrome` (borderless, resizable), `DWMWA_WINDOW_CORNER_PREFERENCE`=round (Windows 11),
+  `DWMWA_USE_IMMERSIVE_DARK_MODE` for title bars, optional `DWMWA_SYSTEMBACKDROP_TYPE` (Mica/Acrylic, build ≥ 22621,
+  frame extended, WPF background transparent; otherwise solid).
+- **HUD**: layered, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT`, never steals focus.
+- **Vault**: data key `ProtectedData.Protect(…, entropy "ClipFox vault v1", CurrentUser)`. Unlock gate:
+  `UserConsentVerifierInterop.RequestVerificationForWindowAsync(hwnd)` (falls back to the non-interop call), else
+  `CredUIPromptForWindowsCredentials(CREDUIWIN_ENUMERATE_CURRENT_USER)` → `CredUnPackAuthenticationBuffer
+  (CRED_PACK_PROTECTED_CREDENTIALS)` → `LogonUser` (interactive, then network) and the token's SID must equal the
+  current user's. Password method: `VaultCrypto.WrapWithPassword/UnwrapWithPassword` (PBKDF2-SHA256 600 000), back-off
+  3 free tries then 1 s … 30 s. Auto-lock timer; `SystemEvents.SessionSwitch` (lock, disconnect, logoff) and
+  `PowerModeChanged` (suspend) lock immediately. Locking with the Windows method needs no prompt (`Store.Lock(ids, key)`).
+- **Credential Manager**: `CredWriteW` generic, `CRED_PERSIST_LOCAL_MACHINE`, UTF-8 blob ≤ 2560 bytes, blob buffers zeroed.
+- **Startup**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ClipFox = "<exe>" --background`, written at first
+  run (if `StartWithWindows`) and when toggled; afterwards only refreshed if present (a removed entry is respected).
+- **Single-file publish**: `IncludeNativeLibrariesForSelfExtract` (WPF + e_sqlite3 natives extracted on first run).
+
+## Self-test (`ClipFox.exe --self-test [--report file]`)
+
+Checks (PASS / FAIL / SKIP): temp store add/dedupe/group/search/delete; lock → placeholder → delete protection →
+unlock → remove lock → deliberate delete, PBKDF2 wrap, DPAPI; CfHtml round trip; PNG → DIB/DIBV5 → PNG and malformed
+DIB rejection; wildcard matcher; Ditto shortcut encoding; settings.json + app-settings.json round trip (temp files);
+message-only window; clipboard write of text + HTML + PNG with the marker, read back, exclusion formats (the user's
+clipboard is backed up and restored); RegisterHotKey/UnregisterHotKey of Ctrl+Alt+Shift+F24 (F23/F22 fallback);
+monitor enumeration + 1×1 BitBlt (SKIP when no display); Credential Manager write/read/delete of
+`ClipFox/selftest-<random>` (SKIP on ERROR_NO_SUCH_LOGON_SESSION). Logging is disabled and nothing is written to
+%APPDATA%. Output: redirected stdout if present, else the parent console (`AttachConsole` + `CONOUT$`). Exit 0/1.
+
+## Not done / differences from the Mac app
+
+- Hold-the-hotkey-to-cycle-and-release-to-paste (Ditto `moveSelectionOnOpenHotkey`): the hotkey toggles the popup.
+- Copy buffers, Friends (LAN), QR code, compare window, web search/translate, custom themes/theme editor, search
+  highlight in rows, "last ten" global position hotkeys, per-group/move-to-group global hotkeys (groups with a global
+  hotkey open in Quick Paste), Delete Clip Data window, restore-from-backup UI (backup only), export/import of
+  `.dittoclips`, play sound on copy, stitched multi-image paste.
+- "Rich Text" paste of an HTML-only clip falls back to plain-text RTF (no HTML → RTF converter on Windows).
+- Desktop notes edit plain text (as on the Mac); the editor window edits rich text.
+- Mica/Acrylic applies when the popup window is first created (restart after changing it).
+
+## Manual test checklist (Windows 10 and 11, 100 % / 150 % / mixed-DPI monitors)
+
+1. First run: welcome HUD, tray icon (ClipFox.ico), Run key present; turning "Start with Windows" off removes it and a
+   restart doesn't re-add it. `--background` start is silent. Second launch opens Quick Paste in the first instance.
+2. Copy from Notepad, Word (RTF + HTML), Chrome/Edge (HTML + PNG image copy), Paint (DIB), Explorer (files), Snipping
+   Tool; KeePass/Bitwarden/1Password copies must **not** appear. ClipFox's own pastes must not be re-captured.
+3. Ctrl+` at a text caret (Notepad, Word, VS Code, browser address bar) and with no caret; popup on the right monitor,
+   inside the work area, correct size on mixed DPI; closes on click elsewhere; Esc restores focus.
+4. Paste into Notepad, Word, Chrome, Windows Terminal/cmd (plain-text apps), an elevated app (expect the HUD
+   message), UWP apps (Mail/Sticky Notes). Shift+Enter, Alt+Shift+Enter, Ctrl+1…0, multi-select paste, Special Paste.
+   Check the Shift/Ctrl you're still holding doesn't leak into the target.
+5. Foreground restore when another window grabbed focus (the ALT-tap fallback must not open the target's menu bar).
+6. Drag a text clip / image clip / file clip to Explorer, Word, Paint; temp files under `%LOCALAPPDATA%\ClipFox\drag` are
+   removed on lock and exit.
+7. Vault: set up with Windows account (Hello fingerprint/face/PIN; then on a PC without Hello → Windows password
+   prompt; Microsoft account; PIN-only account → explanation), with ClipFox password (wrong password back-off). Lock on
+   Win+L and sleep; auto-lock; locked rows show "Locked note"; delete protection; Reset vault (type DELETE).
+8. Sync with a OneDrive/Google Drive folder and the Mac app; passphrase stored in Credential Manager (`ClipFox/sync`).
+9. Hotkey conflicts (e.g. set Quick Paste to a combination another app owns → warning in Settings › Hotkeys); recorder.
+10. Light/Dark/System switching live (change Windows app mode while running), accent colours, font size, density,
+    Mica/Acrylic on Windows 11 22H2+, dark menus/combo boxes/scroll bars.
+11. Sticky notes: colours, pin, autosave, locked view, position restore after unplugging a monitor.
+12. Tray menu: recent clips (locked shown as "Locked note"), capture items, Sync Now, Exit.
+13. `ClipFox.exe --self-test` from cmd, PowerShell and CI (exit code, summary visible).

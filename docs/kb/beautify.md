@@ -1,12 +1,12 @@
 # Beautify (professional borders for screenshots)
 
-Code: `Sources/DittoMac/UI/Screenshot/BeautifyRenderer.swift` (CoreGraphics), `BeautifyControls.swift` (SwiftUI), `BeautifySettings.swift`
-(`Settings.beautifyDefaultStyle`); pure maths and the preset table in `Sources/DittoCore/BeautifyLayout.swift`; storage in
+Code: `Sources/ClipFox/UI/Screenshot/BeautifyRenderer.swift` (CoreGraphics), `BeautifyControls.swift` (SwiftUI), `BeautifySettings.swift`
+(`Settings.beautifyDefaultStyle`); pure maths and the preset table in `Sources/ClipFoxCore/BeautifyLayout.swift`; storage in
 `Settings+Beautify.swift` (`beautifyDefaultStyle` JSON, `beautifyAutoApply` Bool, default off). Tests: `BeautifyLogicTests.swift`.
 
 ![All presets on one synthetic screenshot](../assets/beautify-presets.png)
 
-Regenerate the sheet with the command at the top of `docs/assets/make-beautify-sheet.swift` (it compiles the renderer next to a built DittoCore).
+Regenerate the sheet with the command at the top of `docs/assets/make-beautify-sheet.swift` (it compiles the renderer next to a built ClipFoxCore).
 
 ## Rendering
 `BeautifyRenderer.render(image, pixelScale:, style:) -> CGImage`: offscreen `CGContext` (sRGB, premultiplied RGBA), no randomness or clock, so output is deterministic.

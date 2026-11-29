@@ -1,25 +1,31 @@
 # Cloud sync and backup (v1.2)
 
 Request: "able to add Google Drive and other to save data and sync". Decision (`docs/PLAN.md`): **folder-based, end-to-end encrypted,
-no OAuth, no provider API, no tokens.** DittoMac writes encrypted files into a folder that the user's cloud app already syncs.
+no OAuth, no provider API, no tokens.** ClipFox writes encrypted files into a folder that the user's cloud app already syncs.
 
 | Code | Role |
 |---|---|
-| `Sources/DittoCore/SyncEngine.swift` | Pure logic: snapshot model, `.dmsync` codec, validation, hash index, tombstones, merge, folder runs, backups |
-| `Sources/DittoCore/Settings+Sync.swift` | `sync*` settings, `Settings.syncKeys` |
-| `Sources/DittoMac/Services/Sync/CloudFolders.swift` | Detects Google Drive / iCloud Drive / Dropbox / OneDrive / Box / pCloud folders; "Choose folder…" panel |
-| `Sources/DittoMac/Services/Sync/SyncService.swift` | `SyncServicing` implementation: Keychain passphrase, timers, status, background queue |
-| `Sources/DittoMac/UI/PreferencesSync.swift` | Sync tab |
-| `Tests/DittoCoreTests/SyncTests.swift` | 22 tests |
+| `Sources/ClipFoxCore/SyncEngine.swift` | Pure logic: snapshot model, `.dmsync` codec, validation, hash index, tombstones, merge, folder runs, backups |
+| `Sources/ClipFoxCore/Settings+Sync.swift` | `sync*` settings, `Settings.syncKeys` |
+| `Sources/ClipFox/Services/Sync/CloudFolders.swift` | Detects Google Drive / iCloud Drive / Dropbox / OneDrive / Box / pCloud folders; "Choose folder…" panel |
+| `Sources/ClipFox/Services/Sync/SyncService.swift` | `SyncServicing` implementation: Keychain passphrase, timers, status, background queue |
+| `Sources/ClipFox/UI/PreferencesSync.swift` | Sync tab |
+| `Tests/ClipFoxCoreTests/SyncTests.swift` | 22 tests |
 
 ## Providers
 No provider is special. `CloudFolders.detect()` lists existing folders (nothing is created): `~/Library/CloudStorage/GoogleDrive-*/My Drive` (and the
 account root), `Dropbox*`, `OneDrive*`, `Box*`, `pCloud*` (also iCloud/Proton/Nextcloud/Mega-style names), `~/Library/Mobile Documents/com~apple~CloudDocs`
 (iCloud Drive), `~/Dropbox`, `~/Google Drive`, `~/OneDrive`, `~/Box`. "Choose folder…" accepts any folder. For Google Drive the user installs
-"Google Drive for desktop" and picks "My Drive". DittoMac creates `<folder>/DittoMac Sync` (0700); files are 0600 locally.
-The cloud app does the upload; DittoMac makes no network connection for sync.
+"Google Drive for desktop" and picks "My Drive". Sub-folder rule (`SyncFolder.syncDirectory(inBase:)`, shared with the Windows app):
+if a real (non-symlink) `<folder>/DittoMac Sync` already exists it keeps being used, so Macs still on DittoMac 1.x and ClipFox share one
+folder; otherwise ClipFox creates `<folder>/ClipFox Sync` (0700). Picking either sync folder itself also works. A symlink planted as
+the sync folder is refused (a symlinked `DittoMac Sync` is ignored). Files are 0600 locally.
+The cloud app does the upload; ClipFox makes no network connection for sync.
 
 ## `.dmsync` format
+Unchanged since DittoMac 1.2 (extension, `DMSYNC1` magic, KDF and AEAD), so DittoMac 1.x, ClipFox for macOS and ClipFox for Windows can
+read each other's files. Do not change it without a version bump.
+
 ```
 "DMSYNC1" | version u8 (=1) | PBKDF2 iterations u32 BE | salt[16] | nonce[12] | AES-256-GCM ciphertext | tag[16]
 ```
@@ -101,7 +107,7 @@ Honest limits: anyone who has the passphrase and the folder can read all synced 
 
 ## Integration notes
 * `AppDelegate` already calls `state.sync?.applySettings()` on launch and on `.dittoSettingsChanged`; `applySettings` does nothing unless a sync setting actually changed.
-  What a change means is decided by `SyncConfigSnapshot.change(from:)` (DittoCore/SyncConfigChange.swift): enabling/disabling, folder, passphrase presence, image/rich/backup toggles restart sync (timers + forced full sync);
+  What a change means is decided by `SyncConfigSnapshot.change(from:)` (ClipFoxCore/SyncConfigChange.swift): enabling/disabling, folder, passphrase presence, image/rich/backup toggles restart sync (timers + forced full sync);
   the interval only recreates the push timer; the device name, size limit and backup count are read by the next scheduled run, so they never force a sync. The device-name field in the Sync tab commits on Return, after ~1 s of quiet, or when the tab closes (`CommitTextField`).
 * `hasPassphrase` is a cached presence flag (`Keychain.has(account:)`, refreshed by `Keychain.set` / `delete`); SwiftUI renders never query the Keychain. "Sync Now" in the status menu is disabled (with the reason in its title) unless `SyncServicing.isReady`.
 * `Settings.resetToDefaults()` does not know `Settings.syncKeys`; if "Reset settings" should reset sync, also remove those keys (but keep `syncDeviceID`).

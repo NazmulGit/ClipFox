@@ -3,7 +3,7 @@
 Sources: app.prntscr.com, lightshot.org, third-party guides (tutorialtactic.com, techquintal.com). The official pages are thin;
 items marked (guide) come from third-party guides.
 
-| Lightshot feature | DittoMac plan |
+| Lightshot feature | ClipFox plan |
 |---|---|
 | Drag to select an area, resize with handles, pixel precision | Overlay with handles, move, arrow-key nudge, live size and magnifier |
 | Select whole screen with ⌘A / Ctrl+A (guide) | ⌘A in the overlay |

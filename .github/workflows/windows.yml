@@ -1,0 +1,150 @@
+name: Windows & macOS builds
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write   # gh release upload on tags
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  windows:
+    name: Windows (build, test, package)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.Substring(1) } else { $v = '2.0.0' }
+          "CLIPFOX_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Version: $v"
+
+      - name: Restore
+        run: dotnet restore windows/ClipFox.slnx
+
+      - name: Build
+        run: dotnet build windows/ClipFox.slnx -c Release --no-restore -p:Version=$env:CLIPFOX_VERSION
+
+      - name: Test
+        run: dotnet test windows/ClipFox.slnx -c Release --no-build --logger "trx;LogFileName=core-tests.trx" --results-directory windows/TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: windows/TestResults
+          if-no-files-found: ignore
+
+      - name: Publish (win-x64, win-arm64)
+        run: |
+          foreach ($rid in 'win-x64', 'win-arm64') {
+            dotnet publish windows/src/ClipFox.App/ClipFox.App.csproj -c Release -r $rid --self-contained true `
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+              -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false `
+              -p:Version=$env:CLIPFOX_VERSION -o "windows/dist/$rid"
+            if ($LASTEXITCODE -ne 0) { throw "publish $rid failed" }
+            if (-not (Test-Path "windows/dist/$rid/ClipFox.exe")) { throw "windows/dist/$rid/ClipFox.exe missing" }
+            Copy-Item LICENSE "windows/dist/$rid/LICENSE.txt"
+          }
+          Get-ChildItem windows/dist -Recurse | Format-Table FullName, Length
+
+      - name: Self-test (x64)
+        run: |
+          $exe = Resolve-Path windows/dist/win-x64/ClipFox.exe
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru -NoNewWindow
+          $null = $p.Handle   # keep the handle so ExitCode is available after exit
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'ClipFox.exe --self-test timed out' }
+          Write-Host "ClipFox.exe --self-test exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "ClipFox.exe --self-test failed with exit code $($p.ExitCode)" }
+
+      - name: Install Inno Setup (if needed)
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build installers and portable zips
+        run: |
+          $v = $env:CLIPFOX_VERSION
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
+          foreach ($arch in 'x64', 'arm64') {
+            $numeric = $v -replace '[-+].*$', ''
+            & $iscc "/DArch=$arch" "/DAppVersion=$v" "/DNumericVersion=$numeric" "/DSourceDir=..\dist\win-$arch" "/DOutputDir=..\dist" windows/installer/ClipFox.iss
+            if ($LASTEXITCODE -ne 0) { throw "iscc $arch failed" }
+            Compress-Archive -Path "windows/dist/win-$arch/*" -DestinationPath "windows/dist/ClipFox-$v-win-$arch-portable.zip" -CompressionLevel Optimal -Force
+          }
+          $files = @(
+            "ClipFox-$v-win-x64-setup.exe", "ClipFox-$v-win-arm64-setup.exe",
+            "ClipFox-$v-win-x64-portable.zip", "ClipFox-$v-win-arm64-portable.zip")
+          Push-Location windows/dist
+          foreach ($f in $files) { if (-not (Test-Path $f)) { throw "$f missing" } }
+          $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant(), $_ } |
+            Out-File -FilePath SHA256SUMS-windows.txt -Encoding ascii
+          Get-Content SHA256SUMS-windows.txt
+          Pop-Location
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipFox-${{ env.CLIPFOX_VERSION }}-windows
+          if-no-files-found: error
+          path: |
+            windows/dist/ClipFox-*-win-x64-setup.exe
+            windows/dist/ClipFox-*-win-arm64-setup.exe
+            windows/dist/ClipFox-*-win-x64-portable.zip
+            windows/dist/ClipFox-*-win-arm64-portable.zip
+            windows/dist/SHA256SUMS-windows.txt
+
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:CLIPFOX_VERSION
+          Push-Location windows/dist
+          gh release upload "$env:GITHUB_REF_NAME" `
+            "ClipFox-$v-win-x64-setup.exe" "ClipFox-$v-win-arm64-setup.exe" `
+            "ClipFox-$v-win-x64-portable.zip" "ClipFox-$v-win-arm64-portable.zip" `
+            "SHA256SUMS-windows.txt" --clobber --repo "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed (does the release for $env:GITHUB_REF_NAME exist?)" }
+          Pop-Location
+
+  macos:
+    name: macOS (Swift tests, sync compatibility)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Swift tests
+        run: swift test
+
+      - name: Cross-platform sync compatibility (Swift reads the C#-produced fixture)
+        run: windows/scripts/verify-sync-compat.sh

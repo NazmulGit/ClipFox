@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds a universal (arm64 + x86_64) release DittoMac.app into dist/ and
+# Builds a universal (arm64 + x86_64) release ClipFox.app into dist/ and
 # ad-hoc signs it with the hardened runtime.
 #
 # Usage: scripts/build_app.sh VERSION [BUILD]
-#   VERSION  e.g. 1.2.0          (CFBundleShortVersionString)
+#   VERSION  e.g. 2.0.0          (CFBundleShortVersionString)
 #   BUILD    e.g. 42             (CFBundleVersion, defaults to VERSION)
 #
 # Environment:
@@ -28,9 +28,9 @@ ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${ROOT}"
 
 SCRATCH_PATH="${ROOT}/.build-release"
-EXE_NAME="DittoMac"
+EXE_NAME="ClipFox"
 APP="${ROOT}/dist/${EXE_NAME}.app"
-ENTITLEMENTS="${ROOT}/Resources/DittoMac.entitlements"
+ENTITLEMENTS="${ROOT}/Resources/ClipFox.entitlements"
 ICON="${ROOT}/Resources/AppIcon.icns"
 PLIST_TEMPLATE="${ROOT}/Resources/Info.plist"
 LICENSE_FILE="${ROOT}/LICENSE"

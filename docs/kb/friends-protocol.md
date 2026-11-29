@@ -1,14 +1,17 @@
-# Friends protocol (DittoMac secure clip sharing)
+# Friends protocol (ClipFox secure clip sharing)
 
-Implementation: `Sources/DittoCore/FriendsProtocol.swift` (pure; the app layer owns sockets). Tests: `Tests/DittoCoreTests/FriendsProtocolTests.swift`.
+Implementation: `Sources/ClipFoxCore/FriendsProtocol.swift` (pure; the app layer owns sockets). Tests: `Tests/ClipFoxCoreTests/FriendsProtocolTests.swift`.
 
 ## Threat model
 Attacker is on the same LAN: can connect to the port, sniff, modify, replay and reorder traffic, and open many connections. Attacker does not know the shared passphrase. Out of scope: a peer that knows the passphrase is trusted to send clips (it can still not read files, allocate unbounded memory, or make us connect anywhere). Offline guessing of a captured Hello MAC is slowed by PBKDF2 (600k) and the 12-char minimum, but a weak 12-char passphrase is still guessable; use a long random one.
 
 ## Handshake (protocol version 2; symmetric, 1 round trip, client = initiator)
+Compatibility: the `DittoMac…` strings below (KDF salt, HMAC and HKDF labels) and the Bonjour type `_dittomac._tcp` date from the app's
+former name. They are protocol constants and stay unchanged in ClipFox, so ClipFox and DittoMac 1.x peers interoperate.
+
 1. Long-term key: `PBKDF2-HMAC-SHA256(passphrase NFC UTF-8, salt "DittoMac-Friends-v1", 600_000 iters) -> 32 B`. Constants are local; nothing about the KDF is on the wire. Cached per passphrase (keyed by SHA-256 of it).
 2. Ephemeral key: every `FriendsSession` generates a fresh `Curve25519.KeyAgreement` (X25519) private key in `init`. `makeHello()` returns the same bytes if called twice on one session; the private key is set to nil once the session keys are derived and is never persisted or reused across sessions.
-3. Each side sends Hello (the client first; the DittoMac server sends its Hello only after the client's verified, so a host that merely connects gets no MAC to brute-force offline): `"DMF1" | ver u8=2 | nonce[32] | ephPub[32] | nameLen u8 (<=64) | name | mac[32]`, `mac = HMAC(longTermKey, "DittoMac v2 hello" | role(1=client,2=server) | nonce | ephPub | nameLen | name)`. Role in the MAC blocks reflection; the ephemeral key in the MAC stops a MITM without the passphrase from substituting its own key. Hello is unframed; `FriendsHello.totalLength(prefix:)` tells the app how many bytes to read (max `FriendsProtocol.maxHelloBytes` = 166). Any version byte other than 2 (including v1 peers) fails with `unsupportedVersion` as soon as byte 5 arrives; there is no negotiation and so no downgrade.
+3. Each side sends Hello (the client first; the ClipFox server sends its Hello only after the client's verified, so a host that merely connects gets no MAC to brute-force offline): `"DMF1" | ver u8=2 | nonce[32] | ephPub[32] | nameLen u8 (<=64) | name | mac[32]`, `mac = HMAC(longTermKey, "DittoMac v2 hello" | role(1=client,2=server) | nonce | ephPub | nameLen | name)`. Role in the MAC blocks reflection; the ephemeral key in the MAC stops a MITM without the passphrase from substituting its own key. Hello is unframed; `FriendsHello.totalLength(prefix:)` tells the app how many bytes to read (max `FriendsProtocol.maxHelloBytes` = 166). Any version byte other than 2 (including v1 peers) fails with `unsupportedVersion` as soon as byte 5 arrives; there is no negotiation and so no downgrade.
 4. Verify peer MAC in constant time (CryptoKit) before touching the public key. Failure -> `authenticationFailed`, drop. Then reject an all-zero (or our own reflected) public key, any key CryptoKit refuses, and an all-zero X25519 output (low-order points) -> `invalidPublicKey`.
 5. Session keys: `dh = X25519(ownEph, peerEph)`, `psk = HMAC(longTermKey, "DittoMac v2 psk")`, then `HKDF-SHA256(ikm: dh | psk, salt: clientNonce | serverNonce | clientPub | serverPub, info: "DittoMac v2 c2s" / "DittoMac v2 s2c")`, one 32-byte key per direction. Fresh nonces and fresh ephemeral keys make every session's keys unique, so old sessions cannot be replayed. The PSK in the IKM means the keys also depend on the passphrase, so knowing only the DH output is not enough.
 6. First encrypted frame each way must be `Confirm` (enforced by `seal` and `open`).
@@ -35,7 +38,7 @@ See also `docs/kb/security-review-port.md`. Hello MACs allow offline passphrase 
 
 ## App integration
 
-Implemented in `Sources/DittoMac/Services/FriendsService.swift` (+ `Keychain.swift`).
+Implemented in `Sources/ClipFox/Services/FriendsService.swift` (+ `Keychain.swift`).
 
 - `FriendsService(state:)` is `@MainActor` and calls `applySettings()` itself on init; call it again after changing `friendsEnabled`, `friendsPort` or `friendsDeviceName`. `setPassphrase(_:)` validates (>= 12 chars), stores it in Keychain (service `io.github.dittomac`, account `friends.passphrase`, `AfterFirstUnlockThisDeviceOnly`), drops the cached key and restarts.
 - Listener starts only if `friendsEnabled` AND a passphrase exists. `statusText`: "Off", "Needs passphrase", "Starting…", "Listening on port N", "Error: …". Bonjour type `_dittomac._tcp`, name = device name.
@@ -45,4 +48,4 @@ Implemented in `Sources/DittoMac/Services/FriendsService.swift` (+ `Keychain.swi
 - Send: connects only to the host/port saved in `Settings.friendsPeers` (looked up by peer id). Sends text/rtf/html/png formats only; clips over `maxClipDataBytes` are skipped. `sendToAutoPeers` never forwards clips whose sourceApp starts with `friend:` (no echo loops) and is silent on success.
 
 ### Copy buffers
-`Sources/DittoMac/Services/CopyBuffers.swift`: hotkeys `buffer1..5.copy|paste|cut` registered via `state.hotkeys` (prefix `buffer`), reloaded on `.dittoHotkeysChanged`. Slot -> clip id map lives in UserDefaults `copyBuffers.slots`; slot clips use `sourceApp = "copybuffer"` and description `[Buffer n] <preview>`. Copy/cut snapshots the pasteboard, posts ⌘C/⌘X after 150 ms, polls `changeCount` (<= 1.5 s), stores the result and restores the original pasteboard (tagged internal, `ignoreChangeCount`). Paste writes the slot, posts ⌘V, restores after 0.75 s unless the pasteboard changed meanwhile.
+`Sources/ClipFox/Services/CopyBuffers.swift`: hotkeys `buffer1..5.copy|paste|cut` registered via `state.hotkeys` (prefix `buffer`), reloaded on `.dittoHotkeysChanged`. Slot -> clip id map lives in UserDefaults `copyBuffers.slots`; slot clips use `sourceApp = "copybuffer"` and description `[Buffer n] <preview>`. Copy/cut snapshots the pasteboard, posts ⌘C/⌘X after 150 ms, polls `changeCount` (<= 1.5 s), stores the result and restores the original pasteboard (tagged internal, `ignoreChangeCount`). Paste writes the slot, posts ⌘V, restores after 0.75 s unless the pasteboard changed meanwhile.

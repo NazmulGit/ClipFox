@@ -1,0 +1,124 @@
+// Data model shared with the macOS app (Sources/ClipFoxCore/Models.swift). Type strings are identical so that
+// sync (.dmsync) and exports interoperate between the Mac and Windows editions.
+namespace ClipFox.Core;
+
+/// Well-known format type strings (macOS UTIs; the Windows app maps clipboard formats onto them).
+public static class ClipTypes
+{
+    public const string PlainText = "public.utf8-plain-text", Rtf = "public.rtf", Html = "public.html",
+        Png = "public.png", Jpeg = "public.jpeg", Gif = "com.compuserve.gif", FileUrl = "public.file-url"; // file-url = "\n"-joined file:/// URLs
+
+    public const string Tiff = "public.tiff", Heic = "public.heic", Pdf = "com.adobe.pdf", WebArchive = "com.apple.webarchive",
+        FlatRtfd = "com.apple.flat-rtfd", Rtfd = "public.rtfd", Url = "public.url", UrlName = "public.url-name",
+        Utf16PlainText = "public.utf16-plain-text";
+
+    /// Marker type ClipFox adds to its own clipboard writes (never stored, exported or synced).
+    public const string InternalMarker = "org.clipfox.internal";
+    public const string LegacyInternalMarker = "org.dittomac.internal";
+    public static bool IsInternalMarker(string type) => type == InternalMarker || type == LegacyInternalMarker;
+
+    /// Image formats, in display / export preference order.
+    public static readonly IReadOnlyList<string> ImageTypes = [Png, Tiff, Jpeg, Gif, Heic];
+    /// Formats that carry styled text.
+    public static readonly IReadOnlyList<string> RichTextTypes = [Rtf, FlatRtfd, Rtfd, Html, WebArchive];
+
+    /// Human-readable name for a stored format type (unknown types are returned unchanged).
+    public static string DisplayName(string type) => type switch
+    {
+        PlainText or Utf16PlainText => "Plain Text",
+        Rtf => "Rich Text (RTF)",
+        FlatRtfd or Rtfd => "Rich Text with Attachments (RTFD)",
+        Html => "HTML",
+        WebArchive or "Apple Web Archive pasteboard type" => "Web Archive",
+        Png => "PNG Image",
+        Tiff => "TIFF Image",
+        Jpeg => "JPEG Image",
+        Gif => "GIF Image",
+        Heic => "HEIC Image",
+        Pdf => "PDF",
+        FileUrl => "File References",
+        Url => "Link",
+        UrlName => "Link Title",
+        _ => type,
+    };
+}
+
+public sealed record ClipFormat(long Id, string Type, byte[] Data)
+{
+    public ClipFormat(string type, byte[] data) : this(0, type, data) { }
+}
+
+public sealed class Clip
+{
+    public long Id;
+    public DateTimeOffset Date = ClipStore.Now();
+    public string Text = "";
+    public int Shortcut;
+    public bool GlobalShortcut;
+    public bool DontAutoDelete;
+    public int Crc;
+    public bool IsGroup;
+    public long ParentId = Ditto.TopLevelParent;
+    public string QuickPasteText = "";
+    public double ClipOrder, ClipGroupOrder;
+    public DateTimeOffset LastPasteDate;
+    public double StickyClipOrder = Ditto.StickySentinel, StickyClipGroupOrder = Ditto.StickySentinel;
+    public int MoveToGroupShortcut;
+    public bool GlobalMoveToGroupShortcut;
+    public string SourceApp = "";
+    /// Locked clips are encrypted at rest, hidden until the vault is unlocked, and can't be deleted by accident.
+    public bool IsLocked;
+
+    public Clip() { LastPasteDate = Date; }
+
+    /// True when either sticky column holds a real value.
+    public bool IsSticky => StickyClipOrder != Ditto.StickySentinel || StickyClipGroupOrder != Ditto.StickySentinel;
+
+    /// Upstream rule: pasted at least once after capture.
+    public bool WasPasted => (LastPasteDate - Date).TotalSeconds > 1;
+
+    public Clip Clone() => (Clip)MemberwiseClone();
+}
+
+public static class Ditto
+{
+    /// Value of stickyClipOrder / stickyClipGroupOrder meaning "not sticky".
+    public const double StickySentinel = -2147483647;
+    /// lParentID of a clip / group that lives at top level.
+    public const long TopLevelParent = -1;
+}
+
+public sealed class ClipFilter
+{
+    /// null = history (top level); value = inside that group.
+    public long? ParentId;
+    /// History includes clips that live in groups.
+    public bool ShowAllClipsInMainList = true;
+    public bool ShowGroupsInMainList;
+    public SearchQuery? Search;
+    /// &lt;= 0 means no limit.
+    public int Limit = 500;
+    public int Offset;
+}
+
+public enum AddResultKind { Inserted, DuplicateBumped, Rejected }
+
+public readonly record struct AddResult(AddResultKind Kind, long Id)
+{
+    public static AddResult Rejected => new(AddResultKind.Rejected, 0);
+}
+
+public sealed class AddOptions
+{
+    public bool AllowDuplicates, AllowBackToBackDuplicates, MakeTopSticky, MakeLastSticky, ReplaceTopSticky;
+}
+
+/// Thrown by vault operations on ClipStore.
+public sealed class ClipStoreException : Exception
+{
+    public enum Reason { Locked, DecryptionFailed }
+    public Reason Kind { get; }
+    public ClipStoreException(Reason kind) : base(kind == Reason.Locked
+        ? "Unlock your locked notes first."
+        : "A locked note couldn't be decrypted with the current vault key.") { Kind = kind; }
+}

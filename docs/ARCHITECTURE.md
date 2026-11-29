@@ -1,16 +1,20 @@
-# DittoMac architecture and API contract
+# ClipFox architecture and API contract
 
-DittoMac is an unofficial native macOS port of [Ditto](https://github.com/sabrogden/Ditto) 3.25.113.0 (GPL-3.0).
+ClipFox — Clipboard & Screenshot (formerly DittoMac) is an unofficial native macOS port of
+[Ditto](https://github.com/sabrogden/Ditto) 3.25.113.0 (GPL-3.0). A Windows version lives under `windows/` (separate code base).
 It is a clean-room rewrite in Swift: Ditto's behaviour, data model and options are ported, not its C++ code.
 
 - Target: macOS 13+, universal binary (arm64 for Apple silicon M1–M5, and x86_64).
 - Build: SwiftPM with Command Line Tools (no Xcode project). Tests use swift-testing.
 - Swift language mode 5 (tools 5.10). `@MainActor` is used for all UI types.
+- SwiftPM package `ClipFox`: library target `ClipFoxCore`, executable target/product `ClipFox`, tests `ClipFoxCoreTests`.
+  Internal type names inherited from Ditto's data model (the `Ditto` constants enum, `Ditto.db`, `.ditto…` notification
+  names) are kept on purpose.
 
 ## Targets and file ownership
 
 ```
-Sources/DittoCore/          pure logic, no AppKit (Foundation, SQLite3, CryptoKit, CommonCrypto only)
+Sources/ClipFoxCore/          pure logic, no AppKit (Foundation, SQLite3, CryptoKit, CommonCrypto only)
   SQLite.swift              thin sqlite3 wrapper: prepared statements, bind, step, transactions
   Models.swift              Clip, ClipFormat, ClipKind, constants (StickySentinel, UTIs)
   ClipStore.swift           schema, migrations, CRUD, dedupe, ordering, groups, stickies, retention, stats
@@ -19,14 +23,17 @@ Sources/DittoCore/          pure logic, no AppKit (Foundation, SQLite3, CryptoKi
   CopyRules.swift           declarative on-copy rules (replaces ChaiScript) + regex exclusions
   CRC32.swift               CRC32 (IEEE) for dedupe
   Settings.swift            typed settings keys + defaults (UserDefaults-backed, injectable suite)
-  ImportExport.swift        export/import .dittoclips (SQLite), import Windows Ditto.db, text export helpers
+  ImportExport.swift        export/import .clipfox (SQLite), import Windows Ditto.db, text export helpers
   FriendsProtocol.swift     secure LAN sync framing + crypto (PBKDF2 → HKDF → ChaChaPoly), caps, pure/testable
   ThemeData.swift           12 Ditto themes + System as hex strings
   PasteFormat.swift         PasteFormat (original/plainText/richText/markdown/htmlSource) + per-app plain-text matcher
   HTMLToMarkdown.swift      pure-Swift HTML → GitHub Markdown / plain text (bounded, no WebKit); entity decoding
   WebArchive.swift          main HTML of a com.apple.webarchive via PropertyListSerialization (no WebKit)
-Sources/DittoMac/
+  LegacyMigration.swift     AppIdentity (names, bundle ids, support folder) + one-time DittoMac → ClipFox folder move and
+                            preference copy (pure plan + rename, tested against temp dirs)
+Sources/ClipFox/
   App/main.swift, App/AppDelegate.swift, App/AppState.swift (wires services)
+  App/DittoMacMigrator.swift        first launch: ask a running DittoMac to quit, run LegacyMigration, report failures
   Services/ClipboardMonitor.swift   NSPasteboard polling → ClipStore
   Services/PasteService.swift       write clip to pasteboard (with transforms / paste formats), restore focus, ⌘V via CGEvent
   Services/RichFormats.swift        PasteContent conversions per PasteFormat, RTFToMarkdown (AppKit)
@@ -49,12 +56,12 @@ Sources/DittoMac/
   UI/PreferencesAppearance.swift    Appearance tab (themes, editor, rows, font, menu bar, notes)
   UI/QuickPasteLock.swift           lock / unlock / lock-aware delete / sticky-note actions in the popup
   UI/StickyNoteWindow.swift         StickyNoteCenter + floating desktop note windows
-  UI/UIProofRenderer.swift          `DittoMac --render-ui-proofs <dir>`: offscreen PNG proofs (dev tool)
+  UI/UIProofRenderer.swift          `ClipFox --render-ui-proofs <dir>`: offscreen PNG proofs (dev tool)
   UI/KeyRecorderView.swift          shortcut recorder control
-Tests/DittoCoreTests/*.swift
+Tests/ClipFoxCoreTests/*.swift
 ```
 
-## DittoCore public API (contract — implementers must match these signatures)
+## ClipFoxCore public API (contract — implementers must match these signatures)
 
 ```swift
 public enum Ditto {
@@ -203,7 +210,8 @@ public struct ThemeSpec: Sendable { public var name: String; public var colors: 
 - Capture loop polls every 0.5 s; skips concealed/transient markers, our own writes, excluded apps, rules → ignore, oversize.
 - Stored formats per clip: `public.utf8-plain-text`, `public.rtf`, `public.html`, `public.png` (TIFF converted to PNG), `public.file-url` (newline-joined), plus any enabled extra types, plus (when `keepFullFormatting`) the full-formatting set `ClipUTI.fullFormattingTypes` — see docs/kb/rich-formats.md.
 - Sort: sticky DESC, groups-first-as-in-upstream (`bIsGroup` ASC means non-groups first — keep upstream SQL), clipOrder DESC.
-- Paste: write formats to pasteboard tagged `org.dittomac.internal`, reactivate prior app, after 80 ms post ⌘V.
+- Paste: write formats to pasteboard tagged `org.clipfox.internal` (DittoMac's `org.dittomac.internal` is still treated as
+  internal when reading), reactivate prior app, after 80 ms post ⌘V.
 
 ## Security invariants
 1. Every SQL statement uses bound parameters. No string-built SQL with user/peer data.
@@ -216,10 +224,14 @@ public struct ThemeSpec: Sendable { public var name: String; public var colors: 
 ## App layer notes
 
 ### Wiring (AppDelegate.applicationDidFinishLaunching)
+0. `DittoMacMigrator.runIfNeeded()` (first thing in didFinishLaunching; guarded by the `migratedFromDittoMac` flag): if
+   DittoMac's support folder will be moved and DittoMac is running, ask to quit it (or quit ClipFox); move the folder;
+   copy DittoMac's preferences (`io.github.dittomac.DittoMac` domain) where ClipFox has no value. A failed move leaves
+   everything in place and offers Quit / Continue.
 1. `enforceSingleInstance()` (willFinishLaunching): if another process with our bundle id runs, activate it, post the
-   distributed notification `io.github.dittomac.activateRunningInstance` (the running instance opens Quick Paste) and exit.
+   distributed notification `io.github.clipfox.activateRunningInstance` (the running instance opens Quick Paste) and exit.
 2. Activation policy: `.accessory`, or `.regular` when `Settings.showDockIcon` (re-applied on `.dittoSettingsChanged`).
-3. `ClipStore(path: ~/Library/Application Support/DittoMac/Ditto.db)` (dir created 0700); failure → critical alert + quit.
+3. `ClipStore(path: ~/Library/Application Support/ClipFox/Ditto.db)` (dir created 0700); failure → critical alert + quit.
 4. `AppState(store:settings:)` → `AppState.shared`; `showMessage` → `HUD.shared.show`.
 5. Services, in order: `HotKeyCenter()` → `PasteService(state:)` → `ClipboardMonitor(state:)` → `WindowRouter(state:)` →
    `FriendsService(state:)` → `CopyBuffers(state:)` (needs `state.hotkeys`) → `QuickPasteController(state:)` (sets
@@ -243,7 +255,7 @@ public struct ThemeSpec: Sendable { public var name: String; public var colors: 
 Non-global clip/group shortcuts work inside the popup (paste clip / open group; move-to-group shortcut moves selection).
 
 ### Capture (ClipboardMonitor)
-changeCount poll → skip if disconnected / ≤ ignored count / concealed-transient markers / `org.dittomac.internal` →
+changeCount poll → skip if disconnected / ≤ ignored count / concealed-transient markers / `org.clipfox.internal` →
 wait `saveClipDelayMS` (≤ 2 s, re-checks changeCount) → include/exclude app wildcards (bundle id or name) → read
 text/RTF/HTML/PNG (TIFF→PNG)/file URLs + full-formatting set (web archive, RTFD, JPEG/GIF/HEIC, PDF, URL; 64 MiB
 per format) + enabled extra types (or all non-legacy types) → derive plain text for rich-only clips → max size (drops
@@ -255,7 +267,7 @@ if missing) → description → `captureNextClip` group → `store.addClip` → 
 A paste without transform uses `defaultPasteFormat()` (Settings.defaultPasteFormat, or plain text when the target
 matches Settings.plainTextApps); `paste(clipIDs:format:…)` / `copyToPasteboard(clipIDs:format:)` take an explicit
 PasteFormat (conversions in RichFormats.swift; `.original` = all stored formats).
-Formats are written as NSPasteboardItems (one per extra file URL) tagged `org.dittomac.internal`; the resulting
+Formats are written as NSPasteboardItems (one per extra file URL) tagged `org.clipfox.internal`; the resulting
 changeCount goes to `monitor.ignoreChangeCount`. Any transform → text only (Remove Line Feeds also keeps a transformed
 RTF). Multi-select → `MultiPaste.join(separator, reverse)` (+ saved as a new clip if `saveMultiPaste`; file-only
 selections merge file URLs). Send paste = activate `targetApp`, after 0.12 s post ⌘<key> via CGEvent at
@@ -267,7 +279,7 @@ updateTimeOnPaste)`, `recordPaste`.
 `QuickPastePanel` (titled utility NSPanel, key-capable; level `.floating` only when always-on-top) routes every keyDown
 through `QuickPasteController.handleKeyDown` first. Target app is recorded before activation; caret position comes
 from AX (focused element → selected range → bounds-for-range, Y flipped), else mouse, else saved top-left; clamped to
-the screen's visibleFrame; size/position saved on hide/resize. Hidden when DittoMac resigns active unless always-on-top.
+the screen's visibleFrame; size/position saved on hide/resize. Hidden when ClipFox resigns active unless always-on-top.
 List: view-based NSTableView, pages of 500 loaded on scroll, custom-drawn rows (theme colours, n lines, thumbnails via
 ImageIO off-main + NSCache, colour swatches, symbols `* s G !`, first-ten index, pasted dot, sticky pin, search
 highlight). Groups sidebar = NSOutlineView ("History" + nested groups), visibility stored in defaults key

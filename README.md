@@ -1,19 +1,22 @@
-<p align="center"><img src="docs/assets/icon.png" width="128" alt="DittoMac icon"></p>
+<p align="center"><img src="docs/assets/icon.png" width="128" alt="ClipFox icon"></p>
 
-<h1 align="center">DittoMac - Clipboard Manager for macOS</h1>
+<h1 align="center">ClipFox — Clipboard & Screenshot for Mac and Windows</h1>
 
 <p align="center">
-An unofficial native macOS port of <a href="https://github.com/sabrogden/Ditto">Ditto</a>, the clipboard manager for Windows.<br>
-Universal app for Apple silicon (M1–M5) and Intel Macs · macOS 13 Ventura or later · GPL-3.0
+A clipboard manager and screenshot tool based on <a href="https://github.com/sabrogden/Ditto">Ditto</a>, the clipboard manager for Windows.<br>
+Mac: universal app for Apple silicon (M1–M5) and Intel Macs · macOS 13 Ventura or later · Windows version in the same release · GPL-3.0
 </p>
+
+> **Formerly DittoMac.** ClipFox 2.0 is the same app with a new name. When you install it, your DittoMac history,
+> settings, locked notes and themes move over automatically on first launch.
 
 ---
 
-DittoMac keeps everything you copy in a local database. You can search it, organise it, transform it and paste it
+ClipFox keeps everything you copy in a local database. You can search it, organise it, transform it and paste it
 back from a fast keyboard popup. It ports the behaviour of **Ditto 3.25.113.0** (groups, sticky clips, special paste,
 copy buffers, themes and more) as a native Swift/AppKit app. No Wine and no Electron.
 
-> DittoMac is a community port and is not affiliated with the original Ditto project. All credit for the original
+> ClipFox is a community port and is not affiliated with the original Ditto project. All credit for the original
 > design goes to Scott Brogden and the Ditto contributors.
 
 <p align="center"><img src="docs/assets/screenshot-quickpaste.png" width="380" alt="Quick Paste popup"></p>
@@ -27,21 +30,32 @@ It is free and open source.
 
 ## Install
 
-1. Download `DittoMac-<version>-universal.dmg` from [Releases](https://github.com/NazmulGit/DittoMac-Clipboard-Manager/releases).
-2. Open the DMG and drag **DittoMac** onto **Applications**.
+1. Download `ClipFox-<version>-universal.dmg` from [Releases](https://github.com/NazmulGit/ClipFox/releases).
+   (The Windows download is on the same page.)
+2. Open the DMG and drag **ClipFox** onto **Applications**.
 3. First launch: the app is open-source and ad-hoc signed, not notarized by Apple. **Right-click → Open**, or go to
    *System Settings → Privacy & Security → Open Anyway*. As an alternative:
    ```bash
-   xattr -dr com.apple.quarantine /Applications/DittoMac.app
+   xattr -dr com.apple.quarantine /Applications/ClipFox.app
    ```
-4. Grant **Accessibility** when asked (*System Settings → Privacy & Security → Accessibility*). DittoMac needs it to
+4. Grant **Accessibility** when asked (*System Settings → Privacy & Security → Accessibility*). ClipFox needs it to
    type ⌘V into the app you were using. Without it, clips are still placed on the clipboard for you to paste.
 5. For screenshots, grant **Screen Recording** the first time you capture (*System Settings → Privacy & Security →
-   Screen & System Audio Recording*). DittoMac is ad-hoc signed, so macOS asks again after each update.
+   Screen & System Audio Recording*). ClipFox is ad-hoc signed, so macOS asks again after each update.
+
+### Coming from DittoMac
+On first launch ClipFox asks DittoMac to quit, then moves `~/Library/Application Support/DittoMac` to
+`~/Library/Application Support/ClipFox` and copies your DittoMac settings. Nothing is deleted, and if both folders already
+exist both are kept. Afterwards:
+- move **DittoMac** from Applications to the Trash (so it no longer starts at login);
+- grant **Accessibility** and **Screen Recording** to ClipFox (macOS treats it as a new app);
+- if macOS asks whether ClipFox may use your existing "io.github.dittomac" Keychain items (locked notes, sync and
+  Friends passphrases), click **Always Allow**.
+Cloud sync keeps using your existing "DittoMac Sync" folder, so Macs still on DittoMac stay in sync.
 
 Verify the download (optional):
 ```bash
-shasum -a 256 -c DittoMac-1.2.0-universal.dmg.sha256
+shasum -a 256 -c ClipFox-2.0.0-universal.dmg.sha256
 ```
 
 ## Use
@@ -88,20 +102,22 @@ ordering, groups, QR code, compare, web search, translate, share, export and *Se
 - **Copy Rules:** ignore, rewrite (regex), strip to plain text, make sticky or file into a group, matched by app or
   text. These replace Ditto's ChaiScript and regex filters, safely.
 - **Retention:** max entries, expiry by last use, delete unused, delete clip data by filter, compact, backup/restore.
-- **Import your Windows Ditto history** (`Ditto.db`), export/import `.dittoclips`, export to text or image files.
+- **Import your Windows Ditto history** (`Ditto.db`), export/import `.clipfox` (old `.dittoclips` files still import),
+  export to text or image files.
 - **Friends:** share clips between your Macs on the local network, end-to-end encrypted. Off by default.
 - **Screenshots (a Lightshot replacement):** press **⌃⇧4**, drag to select, move and resize the selection, then
   annotate with pen, line, arrow, rectangle, ellipse, marker, text, numbered steps, pixelate, blur and a colour
-  picker (undo/redo included). Copy, save (PNG/JPG/BMP), print, pin to screen, **upload and share by link**, share to
+  picker (undo/redo included). Copy, save (PNG/JPG/BMP), print, pin to screen, **upload and share by link** (free, no
+  account needed), share to
   X, Facebook, Pinterest, VK, Reddit, LinkedIn, WhatsApp, Telegram or email, or search for similar images. Window and
   full-screen capture, capture delay, and every screenshot lands in your clipboard history.
 - **Beautify:** wrap a screenshot in a professional frame: 18 presets, gradient or solid backgrounds, padding,
   rounded corners, shadow, outline, a macOS window or browser frame, and 16:9/4:3/1:1 canvases. Apply it per capture
   or to every screenshot.
 - **Locked sticky notes:** lock any clip or note so it can't be deleted by mistake and is encrypted at rest. Unlock
-  with **Touch ID / your Mac login password** or a **separate DittoMac password**. Auto-locks on a timer, on sleep and
+  with **Touch ID / your Mac login password** or a **separate ClipFox password**. Auto-locks on a timer, on sleep and
   on screen lock. New Sticky Note (⌥⌘N) and optional floating desktop notes.
-- **Cloud sync and backup:** pick your Google Drive, iCloud Drive, Dropbox or OneDrive folder and DittoMac keeps an
+- **Cloud sync and backup:** pick your Google Drive, iCloud Drive, Dropbox or OneDrive folder and ClipFox keeps an
   end-to-end encrypted copy of your history there, merging it across your Macs. No account or token is needed.
 - **Appearance:** light/dark/system, accent colour, custom themes (import/export/editor), row density, timestamps,
   source-app icons, translucent popup, menu-bar icon choices and more.
@@ -118,9 +134,11 @@ The full parity matrix against Windows Ditto is in [docs/FEATURES.md](docs/FEATU
 - Clips copied from password managers are skipped and never stored.
 - LAN sharing (*Friends*) and cloud sync are off by default. When you turn them on they are authenticated and
   encrypted; locked notes are never shared or synced.
-- **Uploads are opt-in.** Nothing is uploaded until you choose a provider (your own HTTPS endpoint, Imgur with your
-  own Client-ID, or 0x0.st) and accept a notice. Uploaded screenshots are public to anyone with the link. DittoMac does
-  not use Lightshot's prnt.sc service, which has no public API.
+- **Uploads happen only when you ask.** Nothing is uploaded until you press Upload on a screenshot and accept a notice
+  that names the host. Out of the box ClipFox uses Catbox (catbox.moe), a free host that needs no account; you can
+  switch to Litterbox (temporary links), 0x0.st, Imgur with your own Client-ID or your own HTTPS endpoint, or turn
+  uploading off. Uploaded screenshots are public to anyone with the link. ClipFox is not affiliated with any of these
+  services and does not use Lightshot's prnt.sc service, which has no public API.
 - Screenshots need the macOS Screen Recording permission and are only taken when you press a capture hotkey.
 
 ## Security
@@ -132,12 +150,12 @@ default. The weaknesses found in upstream's network code are documented in
 
 ## Build from source
 
-You only need the Xcode **Command Line Tools** (`xcode-select --install`). The full Xcode app is not required.
+macOS app: you only need the Xcode **Command Line Tools** (`xcode-select --install`). The full Xcode app is not required.
 ```bash
-git clone https://github.com/NazmulGit/DittoMac-Clipboard-Manager.git && cd DittoMac-Clipboard-Manager
+git clone https://github.com/NazmulGit/ClipFox.git && cd ClipFox
 scripts/test.sh                 # unit tests (swift-testing)
-scripts/build_app.sh 1.2.0      # universal, signed dist/DittoMac.app
-scripts/make_dmg.sh 1.2.0       # dist/DittoMac-1.2.0-universal.dmg
+scripts/build_app.sh 2.0.0      # universal, signed dist/ClipFox.app
+scripts/make_dmg.sh 2.0.0       # dist/ClipFox-2.0.0-universal.dmg
 ```
 
 ## Documentation
@@ -154,9 +172,9 @@ scripts/make_dmg.sh 1.2.0       # dist/DittoMac-1.2.0-universal.dmg
 
 ## Feedback and support
 
-If DittoMac is useful to you, a GitHub star helps other people find it. Bug reports, feature requests and questions
-are welcome in [Issues](https://github.com/NazmulGit/DittoMac-Clipboard-Manager/issues) and
-[Discussions](https://github.com/NazmulGit/DittoMac-Clipboard-Manager/discussions).
+If ClipFox is useful to you, a GitHub star helps other people find it. Bug reports, feature requests and questions
+are welcome in [Issues](https://github.com/NazmulGit/ClipFox/issues) and
+[Discussions](https://github.com/NazmulGit/ClipFox/discussions).
 
 ## License
 

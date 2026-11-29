@@ -1,0 +1,151 @@
+<Window x:Class="ClipFox.App.UI.QuickPasteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:ClipFox.App.UI"
+        Title="ClipFox Quick Paste"
+        WindowStyle="None" ResizeMode="CanResize" ShowInTaskbar="False" Topmost="True"
+        WindowStartupLocation="Manual" MinWidth="300" MinHeight="240"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <DataTemplate x:Key="RowTemplate" DataType="{x:Type ui:ClipRow}">
+            <Grid MinHeight="{DynamicResource Row.MinHeight}" Background="Transparent" ToolTipService.InitialShowDelay="900"
+                  ToolTipService.ShowDuration="20000">
+                <Grid.ToolTip>
+                    <ToolTip MaxWidth="480">
+                        <TextBlock Text="{Binding ToolTipText}" TextWrapping="Wrap" MaxHeight="320"/>
+                    </ToolTip>
+                </Grid.ToolTip>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="34"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" CornerRadius="3" Width="16" Height="16" VerticalAlignment="Top" Margin="0,1,0,0"
+                        Background="{DynamicResource Brush.Badge}" Visibility="{Binding IndexVisibility}">
+                    <TextBlock Text="{Binding IndexLabel}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.BadgeText}"/>
+                </Border>
+
+                <Grid Grid.Column="1" Margin="2,0,6,0" VerticalAlignment="Top" HorizontalAlignment="Center">
+                    <Border CornerRadius="3" ClipToBounds="True" Visibility="{Binding ThumbVisibility}" MaxWidth="30" MaxHeight="30">
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                    <Border Width="18" Height="18" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Brush.ControlBorder}"
+                            Background="{Binding Swatch}" Visibility="{Binding SwatchVisibility}"/>
+                    <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="15" Foreground="{Binding GlyphBrush}"
+                               Visibility="{Binding GlyphVisibility}" Margin="0,1,0,0"/>
+                    <Image Source="{Binding AppIcon}" Width="16" Height="16" Visibility="{Binding AppIconVisibility}" Margin="0,1,0,0"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Grid>
+
+                <TextBlock Grid.Column="2" Text="{Binding Text}" FontWeight="{Binding Weight}" FontStyle="{Binding TextStyle}"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,1,0,0">
+                    <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,5,0"
+                               Foreground="{DynamicResource Brush.Lock}" Visibility="{Binding LockBadgeVisibility}" ToolTip="Locked note"/>
+                    <TextBlock Text="&#xE718;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,5,0"
+                               Foreground="{DynamicResource Brush.TextTertiary}" Visibility="{Binding PinVisibility}" ToolTip="Sticky"/>
+                    <TextBlock Text="&#xE8D2;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,5,0"
+                               Foreground="{DynamicResource Brush.TextTertiary}" Visibility="{Binding RichVisibility}" ToolTip="Rich formatting"/>
+                    <Ellipse Width="5" Height="5" Margin="0,0,5,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Accent}"
+                             Visibility="{Binding PastedVisibility}" ToolTip="Pasted before"/>
+                    <TextBlock Text="{Binding TimeText}" FontSize="{DynamicResource App.FontSizeSmall}" Foreground="{DynamicResource Brush.TextTertiary}"
+                               Visibility="{Binding TimeVisibility}"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="RowItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Padding" Value="{DynamicResource Row.Padding}"/>
+            <Setter Property="Margin" Value="4,0"/>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="RootBorder" Background="{DynamicResource Brush.Window}" BorderBrush="{DynamicResource Brush.ControlBorder}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- search bar -->
+            <Grid x:Name="Header" Grid.Row="0" Margin="6,6,6,4" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Grid.Column="0">
+                    <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Back (Alt+Left)"/>
+                    <Button x:Name="HomeButton" Style="{StaticResource IconButton}" Content="&#xE80F;" ToolTip="History (Ctrl+Home)"/>
+                </StackPanel>
+                <Grid Grid.Column="1" Margin="4,0">
+                    <TextBox x:Name="SearchBox" Padding="28,4,6,4" ToolTip="Search (Ctrl+F)"/>
+                    <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="12" HorizontalAlignment="Left" Margin="9,0,0,0"
+                               Foreground="{DynamicResource Brush.TextTertiary}" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchHint" Text="Search clips" Margin="30,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{DynamicResource Brush.TextTertiary}"/>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Grid.Column="2">
+                    <Button x:Name="ModeButton" Style="{StaticResource IconButton}" Width="Auto" Padding="6,0" FontFamily="{DynamicResource Font.Text}"
+                            FontSize="11" Content="Wildcard" ToolTip="Search mode (Ctrl+Alt+F)"/>
+                    <ToggleButton x:Name="GroupsToggle" Style="{StaticResource IconToggle}" Content="&#xE8B7;" ToolTip="Groups (Ctrl+G)"/>
+                    <ToggleButton x:Name="TopToggle" Style="{StaticResource IconToggle}" Content="&#xE718;" ToolTip="Always on top (Ctrl+Space)"/>
+                    <Button x:Name="MenuButton" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="More"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- content -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="0"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="Sidebar" Grid.Column="0" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource Brush.Divider}" Visibility="Collapsed">
+                    <TreeView x:Name="GroupTree" Margin="2,0,2,4">
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate DataType="{x:Type ui:GroupNode}" ItemsSource="{Binding Children}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"
+                                               Foreground="{DynamicResource Brush.TextSecondary}"/>
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                    </TreeView>
+                </Border>
+                <ListBox x:Name="List" Grid.Column="1" SelectionMode="Extended"
+                         ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource RowItem}"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         VirtualizingPanel.ScrollUnit="Item" ScrollViewer.CanContentScroll="True"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="False"/>
+                <TextBlock x:Name="EmptyText" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                           Foreground="{DynamicResource Brush.TextTertiary}" TextWrapping="Wrap" Margin="24" Visibility="Collapsed"/>
+            </Grid>
+
+            <!-- status bar -->
+            <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Brush.Divider}" Background="{DynamicResource Brush.SurfaceAlt}">
+                <Grid x:Name="StatusBar" Margin="8,2,4,2" Background="Transparent">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="{DynamicResource App.FontSizeSmall}"
+                               Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="LockButton" Style="{StaticResource IconButton}" Content="&#xE72E;" ToolTip="Lock notes now (Ctrl+Shift+L)"/>
+                        <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Settings"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

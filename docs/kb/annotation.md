@@ -1,8 +1,8 @@
 # Annotation tools (screenshot editor)
 
-Files: `Sources/DittoMac/UI/Screenshot/Annotation{Canvas,Toolbar,Model,Renderer,TextEditor}.swift`,
-`Sources/DittoCore/AnnotationMath.swift` (pure, tested), `Sources/DittoCore/Settings+Annotation.swift`,
-`Tests/DittoCoreTests/AnnotationMathTests.swift`. Proof image: `docs/assets/annotation-tools.png`.
+Files: `Sources/ClipFox/UI/Screenshot/Annotation{Canvas,Toolbar,Model,Renderer,TextEditor}.swift`,
+`Sources/ClipFoxCore/AnnotationMath.swift` (pure, tested), `Sources/ClipFoxCore/Settings+Annotation.swift`,
+`Tests/ClipFoxCoreTests/AnnotationMathTests.swift`. Proof image: `docs/assets/annotation-tools.png`.
 
 ## Architecture
 - `Annotation` (value type: kind + colour + width + fontSize + id) in canvas points, y down (`AnnotationCanvas.isFlipped`).

@@ -1,6 +1,6 @@
 # Rich formats and paste formats (1.1)
 
-How DittoMac keeps a copy's full formatting (headings, styles, images) and converts clips into other formats.
+How ClipFox keeps a copy's full formatting (headings, styles, images) and converts clips into other formats.
 
 ## What is captured
 
@@ -36,11 +36,11 @@ Rules:
   match the rewritten text. *Strip to plain text* keeps the plain text only.
 - **Derived plain text**: when a clip has rich formats but no plain text, text is derived and stored as
   `public.utf8-plain-text`. Sources are RTFD-only copies and HTML-only web content. The text is used for the
-  description and for full-text search. RTF/RTFD are parsed by AppKit. HTML and web archives go through DittoCore's
+  description and for full-text search. RTF/RTFD are parsed by AppKit. HTML and web archives go through ClipFoxCore's
   `HTMLToMarkdown.plainText`, in pure Swift. Inputs over 16 MiB are not parsed.
 - Friends sync still sends only its allow-listed core types. Rich extras stay on this Mac.
 
-## Paste formats (`DittoCore.PasteFormat`)
+## Paste formats (`ClipFoxCore.PasteFormat`)
 
 | Format | Pasteboard content |
 |---|---|
@@ -59,7 +59,7 @@ Rules:
   order. `richText` joins the attributed strings into one RTF. *Save multi-paste* stores what was written.
 - Text transforms (Special Paste) still work on the plain text, as before.
 
-## HTML → Markdown (`Sources/DittoCore/HTMLToMarkdown.swift`)
+## HTML → Markdown (`Sources/ClipFoxCore/HTMLToMarkdown.swift`)
 
 - A forgiving tokenizer builds a tree. Implied end tags are handled for `p`, `li`, `dt`/`dd`, `tr`/`td`/`th`,
   headings and `a`. Depth is capped at 200 (deeper content is flattened) and the node count at 200 000. Input is
@@ -81,7 +81,7 @@ Rules:
 - The renderer runs on a private thread with a 16 MiB stack, so nesting depth never depends on the caller's
   thread. Swift-testing coverage includes malformed input, deep nesting, oversize input and seeded fuzzing.
 
-## RTF/RTFD → Markdown (`Sources/DittoMac/Services/RichFormats.swift`, AppKit)
+## RTF/RTFD → Markdown (`Sources/ClipFox/Services/RichFormats.swift`, AppKit)
 
 - Body size is the most common font size, weighted by characters. A paragraph of 300 characters or fewer is a
   heading when its largest font is ≥ 1.6× the body size (`#`), ≥ 1.3× (`##`) or ≥ 1.15× (`###`).
@@ -107,7 +107,7 @@ With several clips selected, one file is written per clip into a chosen folder. 
 ## Security notes
 
 - **No WebKit for web archives.** A web archive is never handed to `NSAttributedString(.webArchive)` or a web view.
-  Its main HTML is extracted with `PropertyListSerialization` (`DittoCore.WebArchive`, 64 MiB cap). From there it
+  Its main HTML is extracted with `PropertyListSerialization` (`ClipFoxCore.WebArchive`, 64 MiB cap). From there it
   goes either to the allow-list `HTMLSanitizer` (previews, Rich Text) or to the pure-Swift converter (Markdown, plain
   text).
 - **No remote fetching.** The sanitiser removes `img` and any markup that could load a resource before WebKit's HTML

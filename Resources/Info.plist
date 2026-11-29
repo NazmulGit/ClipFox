@@ -7,13 +7,13 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>DittoMac</string>
+	<string>ClipFox</string>
 	<key>CFBundleDisplayName</key>
-	<string>DittoMac</string>
+	<string>ClipFox</string>
 	<key>CFBundleExecutable</key>
-	<string>DittoMac</string>
+	<string>ClipFox</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.dittomac.DittoMac</string>
+	<string>io.github.clipfox.ClipFox</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleIconFile</key>
@@ -33,11 +33,12 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 DittoMac contributors. GPL-3.0. Based on Ditto by Scott Brogden.</string>
+	<string>© 2026 ClipFox contributors · GPL-3.0 · Based on Ditto</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>DittoMac sends a paste keystroke to the app you were using.</string>
+	<string>ClipFox sends a paste keystroke to the app you were using.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>DittoMac can share clips with your other Macs on the local network when Friends is enabled.</string>
+	<string>ClipFox can share clips with your other Macs on the local network when Friends is enabled.</string>
+	<!-- Legacy Bonjour type from DittoMac, kept so Friends peers on DittoMac 1.x and ClipFox find each other. -->
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_dittomac._tcp</string>

@@ -29,6 +29,6 @@ echo "==> Packaging DMG"
 
 echo
 echo "Release ${VERSION} (build ${BUILD}) artifacts:"
-echo "  App:      ${ROOT}/dist/DittoMac.app"
-echo "  DMG:      ${ROOT}/dist/DittoMac-${VERSION}-universal.dmg"
-echo "  SHA-256:  ${ROOT}/dist/DittoMac-${VERSION}-universal.dmg.sha256"
+echo "  App:      ${ROOT}/dist/ClipFox.app"
+echo "  DMG:      ${ROOT}/dist/ClipFox-${VERSION}-universal.dmg"
+echo "  SHA-256:  ${ROOT}/dist/ClipFox-${VERSION}-universal.dmg.sha256"

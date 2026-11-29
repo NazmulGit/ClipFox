@@ -21,7 +21,7 @@ DescriptionWindowBG, DescriptionWindowText.
 | Selenized White | #FFFFFF | #FFFFFF | #EBEBEB | #474747 | #CDCDCD | #282828 | #BF0000 |
 | Terminal | #141414 | #000000 | #000000 | #0C9B0C | #000000 | #2CF129 | #FF0000 |
 
-(Full matrix incl. caption/description colours lives in `Sources/DittoMac/UI/Theme.swift`.)
+(Full matrix incl. caption/description colours lives in `Sources/ClipFox/UI/Theme.swift`.)
 
 # Languages
 Upstream has 29 XML language files keyed by Win32 control IDs. Win32 IDs don't map to AppKit, so v1.0 ships

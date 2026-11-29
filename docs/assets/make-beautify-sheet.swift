@@ -2,10 +2,10 @@
 // Usage (from the repo root, after `swift build --scratch-path $B`):
 //   B=/private/tmp/claude-501/dm-build-beau
 //   swiftc -O -I $B/debug -o /tmp/beautify-sheet docs/assets/make-beautify-sheet.swift \
-//     Sources/DittoMac/UI/Screenshot/BeautifyRenderer.swift $B/debug/libDittoCore.a -lsqlite3
+//     Sources/ClipFox/UI/Screenshot/BeautifyRenderer.swift $B/debug/libClipFoxCore.a -lsqlite3
 //   /tmp/beautify-sheet docs/assets/beautify-presets.png
 import AppKit
-import DittoCore
+import ClipFoxCore
 
 @main struct BeautifySheet {
   static func main() {

@@ -2,22 +2,22 @@
 import PackageDescription
 
 let package = Package(
-    name: "DittoMac",
+    name: "ClipFox",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "DittoMac", targets: ["DittoMac"]),
-        .library(name: "DittoCore", targets: ["DittoCore"]),
+        .executable(name: "ClipFox", targets: ["ClipFox"]),
+        .library(name: "ClipFoxCore", targets: ["ClipFoxCore"]),
     ],
     targets: [
         .target(
-            name: "DittoCore",
-            path: "Sources/DittoCore",
+            name: "ClipFoxCore",
+            path: "Sources/ClipFoxCore",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .executableTarget(
-            name: "DittoMac",
-            dependencies: ["DittoCore"],
-            path: "Sources/DittoMac",
+            name: "ClipFox",
+            dependencies: ["ClipFoxCore"],
+            path: "Sources/ClipFox",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("Carbon"),
@@ -27,9 +27,9 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "DittoCoreTests",
-            dependencies: ["DittoCore"],
-            path: "Tests/DittoCoreTests"
+            name: "ClipFoxCoreTests",
+            dependencies: ["ClipFoxCore"],
+            path: "Tests/ClipFoxCoreTests"
         ),
     ]
 )

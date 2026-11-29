@@ -1,7 +1,44 @@
 # Changelog
 
-All notable changes to DittoMac are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/)
-and the project uses [Semantic Versioning](https://semver.org/).
+All notable changes to ClipFox (called DittoMac before 2.0) are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [2.0.0] - 2026-11-29
+### Changed
+- **DittoMac is now ClipFox — Clipboard & Screenshot.** New name, new fox icon, bundle id `io.github.clipfox.ClipFox`,
+  app `ClipFox.app`, download `ClipFox-<version>-universal.dmg`, repository https://github.com/NazmulGit/ClipFox
+  (old links redirect). Clip exports now use `.clipfox`; `.dittoclips` files still import.
+- New screenshots are saved to `~/Pictures/ClipFox Screenshots` unless you picked a folder yourself.
+
+### Added
+- **Automatic move from DittoMac.** On first launch ClipFox asks DittoMac to quit, then moves your clipboard history,
+  locked notes, themes, upload history and sync state from `~/Library/Application Support/DittoMac` to `…/ClipFox` in
+  one step and copies your DittoMac settings. Nothing is deleted; if both folders exist, both are kept and ClipFox's is
+  used. Locked notes keep working (same Keychain items); grant Accessibility and Screen Recording to ClipFox once.
+- **Cloud sync stays compatible:** an existing `DittoMac Sync` folder keeps being used (otherwise `ClipFox Sync` is
+  created), and the encrypted `.dmsync` format and the Friends LAN protocol are unchanged, so DittoMac 1.x Macs and
+  ClipFox can keep syncing and sharing.
+- **Free uploads without an account:** Catbox (now the default provider, permanent links) and Litterbox (temporary,
+  deleted after 1, 12, 24 or 72 hours). Uploading works out of the box; the one-time notice naming the host still
+  appears before the first upload. 0x0.st, Imgur and custom endpoints are still available, and uploading can be
+  turned off. Returned links are checked against each provider's own host.
+- **ClipFox for Windows** ships in the same release (details below).
+
+### ClipFox for Windows (new)
+- **Native Windows 10 (1809+) / 11 app for x64 and ARM64**, installer (per-user, no admin) or portable zip.
+- **Clipboard history** in the Ditto tradition: tray icon, Quick Paste popup on **Ctrl+`**, search (wildcard / contains /
+  regex), groups, sticky clips, paste positions Ctrl+1…0, Paste As (original, plain text, rich text, Markdown, HTML
+  source), all special-paste transforms, multi-paste, drag-out, previews, editor, properties.
+- **Screenshots (Lightshot replacement):** **PrintScreen** area capture (falls back to Ctrl+Shift+4 if Windows'
+  Snipping Tool owns the key), Ctrl+Shift+5 window, Ctrl+Shift+3 full screen; every Lightshot tool plus blur,
+  pixelate, steps; copy, save, print, pin, **free upload (Catbox)** and share links, search similar; Beautify with 19
+  presets including a Windows 11 frame.
+- **Locked sticky notes:** unlock with Windows Hello / your Windows account or a ClipFox password; desktop notes.
+- **Cloud sync with the Mac app:** pick your Google Drive, OneDrive, Dropbox or iCloud Drive folder — the encrypted
+  `.dmsync` format is byte-compatible with ClipFox for Mac (verified both ways in tests), so Mac and PC share history.
+- **Import your Windows Ditto history** (`%APPDATA%\Ditto\Ditto.db`) on first run.
+- Start with Windows, light/dark theme, hotkey recorder, retention, backup.
+- Unsigned build: Windows SmartScreen shows a warning on first run (**More info → Run anyway**).
 
 ## [1.2.0] - 2026-11-25
 ### Added

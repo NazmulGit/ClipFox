@@ -2,7 +2,7 @@
 
 User request: "sticky note as lock system so that mistakenly it doesn't get deleted; lock with the Mac password or a
 new password". A **sticky note** is an ordinary clip — normally top-sticky — created by **New Sticky Note**, with
-source app `io.github.dittomac.note` (`StickyNoteMarker.sourceApp`). It can be locked like any clip (vault, see
+source app `io.github.dittomac.note` (`StickyNoteMarker.sourceApp`; a legacy value kept because it is stored in existing databases). It can be locked like any clip (vault, see
 `vault.md`), which encrypts it and protects it from every delete path.
 
 ## Creating

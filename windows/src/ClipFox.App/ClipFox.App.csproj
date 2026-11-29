@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\ClipFox.Core\ClipFox.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>ClipFox</AssemblyName>
+    <RootNamespace>ClipFox.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <!-- Program.Main handles the self-test and single instance before WPF starts. -->
+    <StartupObject>ClipFox.App.Program</StartupObject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Title>ClipFox</Title>
+    <Description>ClipFox for Windows: clipboard and screenshot manager</Description>
+    <!-- WFO0003: WPF owns DPI awareness through app.manifest (PerMonitorV2); WinForms is only used for NotifyIcon. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <!-- Single-file publish: native WPF/SQLite libraries are bundled and extracted on first run. -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <!-- App icon (exe + tray) from windows/assets/ClipFox.ico; without it the tray draws a generated icon. -->
+  <PropertyGroup>
+    <ApplicationIcon Condition="Exists('..\..\assets\ClipFox.ico')">..\..\assets\ClipFox.ico</ApplicationIcon>
+    <DefineConstants Condition="Exists('..\..\assets\ClipFox.ico')">$(DefineConstants);HAS_APP_ICON</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('..\..\assets\ClipFox.ico')">
+    <Resource Include="..\..\assets\ClipFox.ico" Link="Assets\ClipFox.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- App.xaml is compiled as a page; Program.Main creates the Application. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WinForms is used only for NotifyIcon/Screen; keep WPF types unambiguous. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+</Project>

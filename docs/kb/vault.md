@@ -13,14 +13,14 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
 
 | File | Role |
 |---|---|
-| `Sources/DittoCore/Vault.swift` | Crypto primitives: data key, AES-GCM seal/open, PBKDF2, verifier, key wrapping, password policy |
-| `Sources/DittoCore/ClipStore.swift` | Schema v2, `vaultKey`, lock/removeLock, transparent decryption, delete protection |
-| `Sources/DittoCore/ImportExport.swift` | Export skips locked clips. Import skips locked rows and encrypted blobs |
-| `Sources/DittoCore/Settings+Vault.swift` | `vaultMethod`, `vaultConfigured`, `vaultAutoLockMinutes`, `vaultLockOnSleep` (not secret) |
-| `Sources/DittoMac/Services/VaultService.swift` | `VaultServicing`: Keychain, LocalAuthentication, password unlock, back-off, auto-lock, reset |
-| `Sources/DittoMac/UI/VaultPrompts.swift` | NSAlert sheets: choose method, new password (twice, strength hint), password entry, reset |
-| `Sources/DittoMac/UI/PreferencesSecurity.swift` | Security tab |
-| `Tests/DittoCoreTests/VaultTests.swift` | 18 tests (crypto, store, every delete path, migration, export/import, concurrency) |
+| `Sources/ClipFoxCore/Vault.swift` | Crypto primitives: data key, AES-GCM seal/open, PBKDF2, verifier, key wrapping, password policy |
+| `Sources/ClipFoxCore/ClipStore.swift` | Schema v2, `vaultKey`, lock/removeLock, transparent decryption, delete protection |
+| `Sources/ClipFoxCore/ImportExport.swift` | Export skips locked clips. Import skips locked rows and encrypted blobs |
+| `Sources/ClipFoxCore/Settings+Vault.swift` | `vaultMethod`, `vaultConfigured`, `vaultAutoLockMinutes`, `vaultLockOnSleep` (not secret) |
+| `Sources/ClipFox/Services/VaultService.swift` | `VaultServicing`: Keychain, LocalAuthentication, password unlock, back-off, auto-lock, reset |
+| `Sources/ClipFox/UI/VaultPrompts.swift` | NSAlert sheets: choose method, new password (twice, strength hint), password entry, reset |
+| `Sources/ClipFox/UI/PreferencesSecurity.swift` | Security tab |
+| `Tests/ClipFoxCoreTests/VaultTests.swift` | 18 tests (crypto, store, every delete path, migration, export/import, concurrency) |
 
 ## Keys and methods
 
@@ -30,15 +30,17 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
   - The DK is a generic-password item in the login Keychain (service `io.github.dittomac.vault`, account
     `dataKey`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronizable).
   - Unlocking runs `LAContext.evaluatePolicy(.deviceOwnerAuthentication)`, which shows Touch ID or the Mac login
-    password in the macOS prompt. DittoMac never sees the password.
-  - DittoMac is ad-hoc signed and so can't use data-protection-keychain access control (`SecAccessControl`
+    password in the macOS prompt. ClipFox never sees the password.
+  - ClipFox is ad-hoc signed and so can't use data-protection-keychain access control (`SecAccessControl`
     with `.userPresence`). The prompt is therefore an **app-level gate**. The encryption protects the data at rest.
-- **Method `password`** (a separate DittoMac password):
+- **Method `password`** (a separate ClipFox password):
   - Only a `Vault.WrappedKey` is stored, as JSON in the Keychain under account `wrappedKey`. It holds:
     - `salt`: 16 random bytes
     - `iterations`: 600 000 by default, clamped to 100 000…2 000 000 on every use
     - `wrapped`: AES-GCM(KEK, DK) with AAD `"DittoMac vault wrap v1"`
     - `verifier`: HMAC-SHA256(KEK, `"DittoMac vault verifier v1"`)
+    - The `DittoMac` labels and the Keychain services `io.github.dittomac` / `io.github.dittomac.vault` are legacy identifiers from
+      the app's former name. They are kept unchanged in ClipFox: changing them would make existing locked notes unreadable.
   - KEK = PBKDF2-HMAC-SHA256(NFC(password), salt, iterations). The plaintext DK is never stored, so locked notes
     can't be decrypted without the password.
   - Passwords must have at least 8 characters, and the setup sheet shows a strength hint.
@@ -52,7 +54,7 @@ A **locked clip** (a locked sticky note is just a sticky clip that is also locke
     distributed notification `com.apple.screenIsLocked`, when "Lock on sleep" is on.
   - on quit, and by `lockNow()`.
   Each of these posts `.dittoVaultChanged` and `.dittoClipsChanged`.
-- **Changing the method or password** always asks again (Touch ID / Mac password, or the current DittoMac password), even
+- **Changing the method or password** always asks again (Touch ID / Mac password, or the current ClipFox password), even
   while unlocked.
 - **When the vault locks**, open editors of locked notes close (or hide unsaved text until the next unlock), Properties /
   Compare / QR windows showing locked notes close, and drag-out temp files of locked notes are deleted
@@ -122,7 +124,7 @@ ALTER TABLE Data ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;   -- ooData = 
 **Protected:**
 
 - **Accidental deletion** by any UI or maintenance path, including history limits and cleanup.
-- **The database file, its WAL, DittoMac backups, Time Machine copies made after locking, `.dittoclips` exports
+- **The database file, its WAL, ClipFox backups, Time Machine copies made after locking, `.clipfox`/`.dittoclips` exports
   and sync folders.** Locked content is ciphertext and is never exported or synced. With the `system` method the
   key stays in the login Keychain on this Mac (`ThisDeviceOnly`).
 - **Password method:** someone who has the database **and** the Keychain item still needs the password. Guessing
@@ -160,7 +162,7 @@ Extras on `VaultService` (use `state.vault as? VaultService`):
 - `func resetVault(completion:)`
 - `Notification.Name.dittoVaultChanged`
 
-Store (DittoCore):
+Store (ClipFoxCore):
 
 - `ClipStore.lockedPlaceholder`, `vaultKey`
 - `lock(ids:)`, `lock(ids:key:)`, `removeLock(ids:)`

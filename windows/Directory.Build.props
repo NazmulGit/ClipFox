@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <Version>2.0.0</Version>
+    <Product>ClipFox</Product>
+    <Company>ClipFox contributors</Company>
+    <Copyright>© 2026 ClipFox contributors · GPL-3.0 · Based on Ditto by Scott Brogden</Copyright>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Lets the Windows desktop projects build and restore on macOS/Linux too (CI builds on Windows). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

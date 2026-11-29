@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ClipFox.App/ClipFox.App.csproj" />
+    <Project Path="src/ClipFox.Core/ClipFox.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ClipFox.Core.Tests/ClipFox.Core.Tests.csproj" />
+  </Folder>
+</Solution>

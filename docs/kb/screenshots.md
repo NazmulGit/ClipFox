@@ -1,6 +1,6 @@
 # Screenshots (Lightshot-style capture)
 
-DittoMac replaces Lightshot: a hotkey freezes every display, you drag a selection on the frozen image, annotate it,
+ClipFox replaces Lightshot: a hotkey freezes every display, you drag a selection on the frozen image, annotate it,
 then copy / save / upload / share / print / pin it. Each finished screenshot is also added to the clip history
 (setting), so it shows up in Quick Paste.
 
@@ -32,7 +32,7 @@ then copy / save / upload / share / print / pin it. Each finished screenshot is 
    screen-saver-level window.
 
 All overlay geometry is in the flipped view's points; pixels appear only in `ScreenshotGeometry.viewRectToPixels`
-(crop/export). Pure helpers live in `DittoCore/ScreenshotGeometry.swift` and are unit-tested.
+(crop/export). Pure helpers live in `ClipFoxCore/ScreenshotGeometry.swift` and are unit-tested.
 
 ## Keyboard map (overlay)
 
@@ -76,23 +76,23 @@ user) and the default when it was never set. Preferences › Screenshots has rec
 - **History**: with `screenshotAddToHistory` (default on) the PNG is added once per capture via
   `store.addClip(formats: [png], description: "Screenshot W×H", sourceApp: "screenshot")` + `clipsChanged()` — for
   copy, save, upload/share, print and pin.
-- **Save**: PNG/JPG/BMP (JPEG quality 0.6–1.0, default 0.9). Folder default `~/Pictures/DittoMac Screenshots`,
+- **Save**: PNG/JPG/BMP (JPEG quality 0.6–1.0, default 0.9). Folder default `~/Pictures/ClipFox Screenshots`,
   created with 0700. Name template default `Screenshot yyyy-MM-dd 'at' HH.mm.ss` — tokens `yyyy yy MMMM MMM MM dd
   EEEE EEE HH hh mm ss SSS a`, literal text in 'quotes', everything else literal; names are sanitised (no `/ : \`,
   control characters, leading dots or `~`, ≤ 180 chars) and never overwrite (`Name 2.png`, `Name 3.png`, …).
 - **Upload / Share / Search similar**: `CaptureSharePanel` (floating panel) uses `ImageUploader.shared.ensureReady` +
   `upload`; on success the link is copied, a HUD confirms it and the panel offers Copy / Open, web-intent networks
   (`ShareLinks.url(for:link:title:)`), the macOS share picker (`NSSharingServicePicker` with a temporary PNG removed
-  when the panel closes) and Search similar (`ShareLinks.similarImageSearch`). Uploads are off until configured
-  (see the Upload & Share section); links are public to anyone who has them.
+  when the panel closes) and Search similar (`ShareLinks.similarImageSearch`). Uploads go to Catbox by default
+  (free, no account) after a one-time per-host notice; see `upload-share.md`. Links are public to anyone who has them.
 - **Sound**: optional camera sound (system "Screen Capture"/"Grab" sound when present, else Tink).
 
 ## Permission notes
 
 - `CGPreflightScreenCaptureAccess()` never prompts and is safe anywhere; `CGRequestScreenCaptureAccess()` is only
   called from an explicit click (alert button or Preferences).
-- After granting, macOS may require quitting and reopening DittoMac.
-- DittoMac is ad-hoc signed, so macOS ties the grant to that exact build: after an update the permission may need
+- After granting, macOS may require quitting and reopening ClipFox.
+- ClipFox is ad-hoc signed, so macOS ties the grant to that exact build: after an update the permission may need
   to be switched off and on again (or removed and re-added) in Privacy & Security › Screen & System Audio Recording.
 
 ## Settings (`Settings+Screenshots.swift`, `Settings.screenshotKeys`)
@@ -122,9 +122,9 @@ user) and the default when it was never set. Preferences › Screenshots has rec
 | `UI/Screenshot/CaptureCountdown.swift` | delayed-capture countdown |
 | `UI/Screenshot/PinnedScreenshotWindow.swift` | pin to screen |
 | `UI/PreferencesScreenshots.swift` | Preferences › Screenshots (embeds `BeautifyDefaultsView` and `UploadSettingsView`) |
-| `DittoCore/ScreenshotGeometry.swift` | selection, handles, resize/aspect, nudge, coordinate conversions, panel placement, file names, JPEG clamp |
-| `DittoCore/Settings+Screenshots.swift` | settings + hotkey defaults |
-| `Tests/DittoCoreTests/ScreenshotGeometryTests.swift` | swift-testing coverage of the above |
+| `ClipFoxCore/ScreenshotGeometry.swift` | selection, handles, resize/aspect, nudge, coordinate conversions, panel placement, file names, JPEG clamp |
+| `ClipFoxCore/Settings+Screenshots.swift` | settings + hotkey defaults |
+| `Tests/ClipFoxCoreTests/ScreenshotGeometryTests.swift` | swift-testing coverage of the above |
 
 ## Testing without touching the real screen
 
