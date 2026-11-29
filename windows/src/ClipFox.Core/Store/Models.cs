@@ -16,6 +16,10 @@ public static class ClipTypes
     public const string InternalMarker = "org.clipfox.internal";
     public static bool IsInternalMarker(string type) => type == InternalMarker;
 
+    /// Windows only: the raw CF_DIB bytes of a clipboard image that no decoder could convert to PNG. Kept so the copy
+    /// is not lost (it is listed as "Image (W × H)") and pasting writes CF_DIB back unchanged.
+    public const string RawDib = "com.clipfox.dib";
+
     /// Image formats, in display / export preference order.
     public static readonly IReadOnlyList<string> ImageTypes = [Png, Tiff, Jpeg, Gif, Heic];
     /// Formats that carry styled text.
@@ -30,6 +34,7 @@ public static class ClipTypes
         Html => "HTML",
         WebArchive or "Apple Web Archive pasteboard type" => "Web Archive",
         Png => "PNG Image",
+        RawDib => "Image (DIB)",
         Tiff => "TIFF Image",
         Jpeg => "JPEG Image",
         Gif => "GIF Image",

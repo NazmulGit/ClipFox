@@ -244,6 +244,16 @@ internal static class Native
     [DllImport("gdi32.dll", EntryPoint = "GetObjectW")] public static extern int GetObject(IntPtr h, int c, out BITMAP pv);
     /// <summary>lpbmi: a BITMAPINFO buffer (header + room for masks / colour table); lpvBits receives the pixels.</summary>
     [DllImport("gdi32.dll")] public static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint cLines, byte[]? lpvBits, byte[] lpbmi, uint usage);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectPalette(IntPtr hdc, IntPtr hpal, bool bForceBackground);
+    [DllImport("gdi32.dll")] public static extern uint RealizePalette(IntPtr hdc);
+
+    // ---------------------------------------------------------------- OLE clipboard (fallback reads, self-test writes)
+    [DllImport("ole32.dll")] public static extern int OleInitialize(IntPtr pvReserved);
+    [DllImport("ole32.dll")] public static extern int OleGetClipboard(out System.Runtime.InteropServices.ComTypes.IDataObject? ppDataObj);
+    [DllImport("ole32.dll")] public static extern int OleSetClipboard(System.Runtime.InteropServices.ComTypes.IDataObject? pDataObj);
+    [DllImport("ole32.dll")] public static extern void ReleaseStgMedium(ref System.Runtime.InteropServices.ComTypes.STGMEDIUM pmedium);
+    /// <summary>ppstm receives a raw IStream pointer (owned by the caller; released with ReleaseStgMedium / Release).</summary>
+    [DllImport("ole32.dll")] public static extern int CreateStreamOnHGlobal(IntPtr hGlobal, bool fDeleteOnRelease, out IntPtr ppstm);
 
     // ---------------------------------------------------------------- helpers
     public static string? ProcessPathFromWindow(IntPtr hwnd)

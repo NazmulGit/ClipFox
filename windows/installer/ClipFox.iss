@@ -1,8 +1,8 @@
 ; ClipFox for Windows — Inno Setup 6 script (per-user install, no admin rights).
 ;
 ; Build (from windows/installer):
-;   iscc /DArch=x64   /DAppVersion=2.0.1 /DSourceDir=..\dist\win-x64   ClipFox.iss
-;   iscc /DArch=arm64 /DAppVersion=2.0.1 /DSourceDir=..\dist\win-arm64 ClipFox.iss
+;   iscc /DArch=x64   /DAppVersion=2.0.2 /DSourceDir=..\dist\win-x64   ClipFox.iss
+;   iscc /DArch=arm64 /DAppVersion=2.0.2 /DSourceDir=..\dist\win-arm64 ClipFox.iss
 ; Output: ..\dist\ClipFox-<version>-win-<arch>-setup.exe
 ;
 ; SourceDir must contain the self-contained single-file publish output (ClipFox.exe).
@@ -11,10 +11,10 @@
   #define Arch "x64"
 #endif
 #ifndef AppVersion
-  #define AppVersion "2.0.1"
+  #define AppVersion "2.0.2"
 #endif
 #ifndef NumericVersion
-  ; VersionInfoVersion must be numeric (a.b.c[.d]); pass /DNumericVersion=2.0.1 for tags like v2.0.1-beta1.
+  ; VersionInfoVersion must be numeric (a.b.c[.d]); pass /DNumericVersion=2.0.2 for tags like v2.0.2-beta1.
   #define NumericVersion AppVersion
 #endif
 #ifndef SourceDir

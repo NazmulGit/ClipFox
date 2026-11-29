@@ -17,8 +17,8 @@ namespace ClipFox.App.UI;
 internal sealed class SettingsWindow : Window
 {
     private static SettingsWindow? _instance;
-    private static readonly string[] Tabs = { "General", "Quick Paste", "Hotkeys", "Screenshots", "Security", "Sync", "Appearance", "Advanced", "About" };
-    private static readonly string[] TabGlyphs = { "", "", "", "", "", "", "", "", "" };
+    private static readonly string[] Tabs = { "General", "Quick Paste", "Hotkeys", "Screenshots", "Security", "Sync", "Appearance", "Advanced", "Diagnostics", "About" };
+    private static readonly string[] TabGlyphs = { "", "", "", "", "", "", "", "", "\uE9D9", "" };
 
     private readonly ListBox _nav;
     private readonly ScrollViewer _content;
@@ -68,6 +68,8 @@ internal sealed class SettingsWindow : Window
         if (AppServices.HotkeyImpl is { } hk) hk.Changed += OnHotkeysChanged;
         if (AppServices.Sync is { } sy) { sy.StatusChanged += OnSyncStatusChanged; Closed += (_, _) => sy.StatusChanged -= OnSyncStatusChanged; }
         Closed += (_, _) => { if (AppServices.HotkeyImpl is { } h) h.Changed -= OnHotkeysChanged; };
+        CaptureDiagnostics.Changed += OnDiagnosticsChanged;
+        Closed += (_, _) => CaptureDiagnostics.Changed -= OnDiagnosticsChanged;
     }
 
     private void OnHotkeysChanged()
@@ -190,6 +192,7 @@ internal sealed class SettingsWindow : Window
                 case "Sync": BuildSync(); break;
                 case "Appearance": BuildAppearance(); break;
                 case "Advanced": BuildAdvanced(); break;
+                case "Diagnostics": BuildDiagnostics(); break;
                 default: BuildAbout(); break;
             }
         }
@@ -218,9 +221,10 @@ internal sealed class SettingsWindow : Window
         Section(p, "Apps");
         Text(p, "Ignore copies from these apps", "Separate with ;  Wildcards * and ? work. Example: keepass*.exe; 1password.exe", S.ExcludeApps, v => S.ExcludeApps = v.Trim());
         Text(p, "Only record copies from these apps", "Leave empty to record every app.", U.IncludeApps, v => U.IncludeApps = v.Trim());
-        Note(p, "Copies that apps mark as private (ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory = 0, " +
-                "Clipboard Viewer Ignore), as password managers do, are always skipped, just as Windows clipboard history (Win+V) " +
-                "skips them. Copies marked only as \"don't sync to the cloud\" (Snipping Tool and many other apps) are recorded.");
+        Note(p, "Like other clipboard managers, ClipFox records every copy except those an app marks as private for clipboard managers " +
+                "(ExcludeClipboardContentFromMonitorProcessing — set by password managers such as KeePass, Bitwarden and 1Password — " +
+                "or Clipboard Viewer Ignore) and its own pastes. Copies marked only \"don't show in clipboard history\" " +
+                "(CanIncludeInClipboardHistory = 0) or \"don't sync to the cloud\" are recorded; Settings › Advanced can also skip the former.");
         Section(p, "Import");
         ActionButton(p, "Import history from another clipboard manager", File.Exists(Paths.ImportDatabasePath)
                 ? $"Found {Paths.ImportDatabasePath}. The other app's data isn't changed."
@@ -504,6 +508,10 @@ internal sealed class SettingsWindow : Window
         Number(p, "Description length (characters)", null, S.DescTextSize, 20, 100_000, v => S.DescTextSize = (int)v);
         Toggle(p, "Keep rich formatting (RTF, HTML)", null, U.KeepRichFormats, b => U.KeepRichFormats = b);
         Number(p, "Wait after a copy (ms)", "Lets apps finish writing all formats before ClipFox reads them.", U.CaptureDebounceMs, 20, 2000, v => U.CaptureDebounceMs = (int)v);
+        Toggle(p, "Also skip copies marked 'don't show in clipboard history' (stricter than other clipboard managers)",
+            "Skips copies whose app sets CanIncludeInClipboardHistory = 0, as Windows clipboard history (Win+V) does. Password managers " +
+            "also mark their copies with ExcludeClipboardContentFromMonitorProcessing, which ClipFox always honours.",
+            U.SkipNoHistoryCopies, b => U.SkipNoHistoryCopies = b);
 
         Section(p, "Data");
         ActionButton(p, "Data folder", Paths.DataDir, "Open", () => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.DataDir }, UseShellExecute = false }));
@@ -529,32 +537,10 @@ internal sealed class SettingsWindow : Window
             AppServices.ShowMessage($"Deleted {n} clips");
         }, danger: true);
 
-        Section(p, "Clipboard diagnostics");
-        var mon = AppServices.Monitor;
-        var detection = mon is null ? "not running"
-            : !mon.IsListening ? "off (recording is disconnected)"
-            : mon.ListenerRegistered ? "clipboard listener + 0.5 s polling" : "polling only (the clipboard listener could not be registered)";
-        Note(p, $"Change detection: {detection}. Changes seen: {System.Threading.Interlocked.Read(ref CaptureDiagnostics.ListenerEvents)} by the listener, " +
-                $"{System.Threading.Interlocked.Read(ref CaptureDiagnostics.PollEvents)} by polling. The last {CaptureDiagnostics.Capacity} capture decisions " +
-                "are listed below (format names and outcome only, never contents); they are also written to the log.");
-        static string DiagnosticsText()
-        {
-            var recent = CaptureDiagnostics.Recent();
-            return recent.Count == 0 ? "No clipboard changes seen since ClipFox started." : string.Join(Environment.NewLine, recent);
-        }
-        var diag = new TextBox
-        {
-            Text = DiagnosticsText(), IsReadOnly = true, FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 11,
-            TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 120, MaxHeight = 280, Margin = new Thickness(0, 4, 0, 8),
-        };
-        p.Children.Add(diag);
-        ActionButton(p, "Refresh the list", null, "Refresh", () => diag.Text = DiagnosticsText());
-        ActionButton(p, "Log folder", Paths.LogDir, "Open log folder", () =>
-        {
-            Directory.CreateDirectory(Paths.LogDir);
-            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.LogDir }, UseShellExecute = false });
-        });
+        Section(p, "Troubleshooting");
+        ActionButton(p, "Clipboard diagnostics", "What ClipFox did with each recent copy (formats, retries, decoder, outcome).", "Open…",
+            () => Select("Diagnostics"));
+
         Section(p, "Reset");
         ActionButton(p, "Reset settings", "Restores default settings and hotkeys. Clips, locked notes and the sync passphrase are kept.", "Reset…", () =>
         {
@@ -568,6 +554,62 @@ internal sealed class SettingsWindow : Window
             App.Current?.RegisterHotkeys();
             Build("Advanced");
         }, danger: true);
+    }
+
+    private TextBox? _diagBox;
+
+    private void OnDiagnosticsChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        if (_diagBox is { IsLoaded: true } box) box.Text = DiagnosticsText();
+    });
+
+    private static string DiagnosticsText()
+    {
+        var recent = CaptureDiagnostics.Recent();
+        return recent.Count == 0 ? "No clipboard changes seen since ClipFox started." : string.Join(Environment.NewLine, recent);
+    }
+
+    private static string DetectionText()
+    {
+        var mon = AppServices.Monitor;
+        return mon is null ? "not running"
+            : !mon.IsListening ? "off (recording is disconnected)"
+            : mon.ListenerRegistered ? "clipboard listener + 0.5 s polling" : "polling only (the clipboard listener could not be registered)";
+    }
+
+    private void BuildDiagnostics()
+    {
+        var p = Page("Diagnostics");
+        Section(p, "Clipboard diagnostics");
+        Note(p, $"Change detection: {DetectionText()}. Changes seen: {System.Threading.Interlocked.Read(ref CaptureDiagnostics.ListenerEvents)} by the listener, " +
+                $"{System.Threading.Interlocked.Read(ref CaptureDiagnostics.PollEvents)} by polling. Waited for another app holding the clipboard: " +
+                $"{System.Threading.Interlocked.Read(ref CaptureDiagnostics.BusyWaits)}×; reads repeated for delayed rendering: " +
+                $"{System.Threading.Interlocked.Read(ref CaptureDiagnostics.ContentRetries)}×. The last {CaptureDiagnostics.Capacity} capture decisions " +
+                "are listed below with the formats offered, retries and the image decoder used (never contents); they are also written to the log.");
+        var diag = new TextBox
+        {
+            Text = DiagnosticsText(), IsReadOnly = true, FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 11,
+            TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 160, MaxHeight = 360, Margin = new Thickness(0, 4, 0, 8),
+        };
+        p.Children.Add(diag);
+        _diagBox = diag;
+        ActionButton(p, "Copy report", "Copies a text report (version, settings that affect capture, formats seen, decisions, retries, decoders — " +
+                                       "no clip contents) to paste into a bug report.", "Copy report", () =>
+        {
+            var report = CaptureDiagnostics.Report(DetectionText());
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            // Written with ClipFox's marker, so the report itself isn't recorded as a clip.
+            if (ClipboardIO.Write(hwnd, new ClipboardPayload { Text = report })) AppServices.ShowMessage("Diagnostics report copied");
+            else AppServices.ShowMessage("The clipboard is busy. Try again.");
+        }, accent: true);
+        ActionButton(p, "Refresh the list", "The list also updates by itself while this page is open.", "Refresh", () => diag.Text = DiagnosticsText());
+        ActionButton(p, "Clear the list", null, "Clear", () => { CaptureDiagnostics.Clear(); diag.Text = DiagnosticsText(); });
+        ActionButton(p, "Log folder", Paths.LogDir, "Open log folder", () =>
+        {
+            Directory.CreateDirectory(Paths.LogDir);
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.LogDir }, UseShellExecute = false });
+        });
     }
 
     private void BuildAbout()

@@ -8,6 +8,7 @@ using ClipFox.App.Services;
 using ClipFox.App.UI;
 using ClipFox.Core;
 using System.Windows.Threading;
+using ComTypes = System.Runtime.InteropServices.ComTypes;
 
 namespace ClipFox.App.SelfTest;
 
@@ -43,6 +44,7 @@ internal static class SelfTestRunner
             Check("Store: lock / placeholder / unlock / delete-protection", () => StoreVault(tempDir));
             Check("CfHtml round trip", CfHtmlRoundTrip);
             Check("Image: PNG → DIB → PNG", ImageRoundTrip);
+            Check("Image decoder chain: Qt BI_BITFIELDS, V5 + profile, palette, 565, RLE, GDI+ / WIC fallbacks, raw keep", DecoderChain);
             Check("Wildcard app matcher", Wildcards);
             Check("Clip shortcut encoding (HOTKEYF format)", ShortcutEncoding);
             Check("Settings save / load", () => SettingsRoundTrip(tempDir));
@@ -195,10 +197,12 @@ internal static class SelfTestRunner
         return "header + UTF-8 offsets ok";
     }
 
-    private static byte[] TestPng(int w, int h)
+    private static byte[] TestPng(int w, int h) => TestPng(w, h, 0xF0, 0x80, 0x20);
+
+    private static byte[] TestPng(int w, int h, byte r, byte g, byte b)
     {
         var px = new byte[w * h * 4];
-        for (int i = 0; i < px.Length; i += 4) { px[i] = 0x20; px[i + 1] = 0x80; px[i + 2] = 0xF0; px[i + 3] = 0xFF; }
+        for (int i = 0; i < px.Length; i += 4) { px[i] = b; px[i + 1] = g; px[i + 2] = r; px[i + 3] = 0xFF; }
         var bmp = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4);
         return ImageConvert.EncodePng(bmp) ?? throw new Exception("PNG encode failed");
     }
@@ -215,6 +219,164 @@ internal static class SelfTestRunner
         Assert(back5 is not null && ImageConvert.PngSize(back5) == (7, 5), "CF_DIBV5 → PNG failed");
         Assert(ImageConvert.DibToPng(new byte[60]) is null, "garbage DIB accepted");
         return "24-bpp and V5 32-bpp ok; malformed rejected";
+    }
+
+    // ------------------------------------------------------------------ image fixtures (what Qt / Lightshot write)
+
+    /// <summary>Qt-style CF_DIB: 40-byte BITMAPINFOHEADER, BI_BITFIELDS, three DWORD masks AFTER the header, bottom-up,
+    /// biSizeImage 0, alpha byte 0 — exactly the layout Lightshot's Copy puts on the clipboard.</summary>
+    private static byte[] QtBitfieldsDib(int w, int h, byte r, byte g, byte b)
+    {
+        var dib = new byte[40 + 12 + w * h * 4];
+        var s = dib.AsSpan();
+        BitConverter.TryWriteBytes(s, 40u);
+        BitConverter.TryWriteBytes(s[4..], w);
+        BitConverter.TryWriteBytes(s[8..], h);
+        BitConverter.TryWriteBytes(s[12..], (ushort)1);
+        BitConverter.TryWriteBytes(s[14..], (ushort)32);
+        BitConverter.TryWriteBytes(s[16..], 3u);               // BI_BITFIELDS
+        BitConverter.TryWriteBytes(s[40..], 0x00FF0000u);
+        BitConverter.TryWriteBytes(s[44..], 0x0000FF00u);
+        BitConverter.TryWriteBytes(s[48..], 0x000000FFu);
+        for (int i = 52; i < dib.Length; i += 4) { dib[i] = b; dib[i + 1] = g; dib[i + 2] = r; dib[i + 3] = 0; }
+        return dib;
+    }
+
+    /// <summary>CF_DIBV5: 124-byte header, BI_BITFIELDS with an alpha mask, top-down, opaque, and an embedded colour
+    /// profile placed after the pixels (bV5ProfileData / bV5ProfileSize).</summary>
+    private static byte[] V5DibWithProfile(int w, int h, byte r, byte g, byte b)
+    {
+        const int header = 124, profileSize = 96;
+        int pixels = w * h * 4;
+        var dib = new byte[header + pixels + profileSize];
+        var s = dib.AsSpan();
+        BitConverter.TryWriteBytes(s, (uint)header);
+        BitConverter.TryWriteBytes(s[4..], w);
+        BitConverter.TryWriteBytes(s[8..], -h);                // top-down
+        BitConverter.TryWriteBytes(s[12..], (ushort)1);
+        BitConverter.TryWriteBytes(s[14..], (ushort)32);
+        BitConverter.TryWriteBytes(s[16..], 3u);
+        BitConverter.TryWriteBytes(s[20..], (uint)pixels);
+        BitConverter.TryWriteBytes(s[40..], 0x00FF0000u);
+        BitConverter.TryWriteBytes(s[44..], 0x0000FF00u);
+        BitConverter.TryWriteBytes(s[48..], 0x000000FFu);
+        BitConverter.TryWriteBytes(s[52..], 0xFF000000u);
+        BitConverter.TryWriteBytes(s[56..], 0x4D424544u);      // PROFILE_EMBEDDED
+        BitConverter.TryWriteBytes(s[108..], 4u);              // LCS_GM_IMAGES
+        BitConverter.TryWriteBytes(s[112..], (uint)(header + pixels));
+        BitConverter.TryWriteBytes(s[116..], (uint)profileSize);
+        for (int i = header; i < header + pixels; i += 4) { dib[i] = b; dib[i + 1] = g; dib[i + 2] = r; dib[i + 3] = 0xFF; }
+        for (int i = header + pixels; i < dib.Length; i++) dib[i] = 0xA5;
+        return dib;
+    }
+
+    /// <summary>Colour of one pixel of an encoded image (WIC), as R, G, B, A.</summary>
+    private static (byte R, byte G, byte B, byte A) PixelAt(byte[] image, int x, int y)
+    {
+        using var ms = new MemoryStream(image, writable: false);
+        var dec = System.Windows.Media.Imaging.BitmapDecoder.Create(ms,
+            System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat | System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile,
+            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+        var bgra = new System.Windows.Media.Imaging.FormatConvertedBitmap(dec.Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        var px = new byte[4];
+        bgra.CopyPixels(new System.Windows.Int32Rect(x, y, 1, 1), px, 4, 0);
+        return (px[2], px[1], px[0], px[3]);
+    }
+
+    private static void AssertImage(byte[]? png, (int W, int H) size, (byte R, byte G, byte B) colour, string what)
+    {
+        Assert(png is not null, $"{what}: no image");
+        Assert(ImageConvert.PngSize(png!) == size, $"{what}: size {ImageConvert.PngSize(png!)?.ToString() ?? "unreadable"}, expected {size}");
+        foreach (var (x, y) in new[] { (0, 0), (size.W - 1, size.H - 1), (size.W / 2, size.H / 2) })
+        {
+            var p = PixelAt(png!, x, y);
+            Assert(Math.Abs(p.R - colour.R) <= 2 && Math.Abs(p.G - colour.G) <= 2 && Math.Abs(p.B - colour.B) <= 2 && p.A == 255,
+                $"{what}: pixel ({x},{y}) is #{p.R:X2}{p.G:X2}{p.B:X2} alpha {p.A}, expected #{colour.R:X2}{colour.G:X2}{colour.B:X2}");
+        }
+    }
+
+    /// <summary>Every decoder in the chain on a real Windows runner (managed, GDI+, WIC) plus the raw-keep fallback.</summary>
+    private static string DecoderChain()
+    {
+        var notes = new List<string>();
+        (byte R, byte G, byte B) qtColour = (0x11, 0x99, 0xEE);
+
+        var qt = QtBitfieldsDib(9, 7, qtColour.R, qtColour.G, qtColour.B);
+        var r = ImageCapture.Decode([new ImageCandidate("CF_DIB", ImageKind.Dib, qt)]);
+        Assert(r.Format?.Type == ClipTypes.Png && !r.IsRaw, $"Qt BI_BITFIELDS DIB not decoded ({string.Join("; ", r.Failures)})");
+        AssertImage(r.Format!.Data, (9, 7), qtColour, "Qt DIB (managed)");
+        notes.Add($"Qt DIB: {r.Decoder}");
+        AssertImage(ImageConvert.GdiPlusDibToPng(qt), (9, 7), qtColour, "Qt DIB (GDI+)");
+        notes.Add("GDI+ ok");
+        if (ImageConvert.WicDibToPng(qt) is { } wicQt) { AssertImage(wicQt, (9, 7), qtColour, "Qt DIB (WIC)"); notes.Add("WIC ok"); }
+        else notes.Add("WIC can't read BI_BITFIELDS (GDI+ covers it)");
+
+        var v5 = V5DibWithProfile(6, 5, 0xC0, 0x30, 0x60);
+        var r5 = ImageCapture.Decode([new ImageCandidate("CF_DIBV5", ImageKind.Dib, v5)]);
+        AssertImage(r5.Format?.Data, (6, 5), (0xC0, 0x30, 0x60), "V5 + profile");
+        if (ImageConvert.GdiPlusDibToPng(v5) is { } gdiV5) { AssertImage(gdiV5, (6, 5), (0xC0, 0x30, 0x60), "V5 + profile (GDI+)"); notes.Add("GDI+ V5 ok"); }
+        else notes.Add("GDI+ declined V5 + profile (managed decoder covers it)");
+
+        // 8-bit palette, bottom-up, width 3 (padded rows): every pixel uses palette entry 7.
+        var pal = new byte[40 + 256 * 4 + 4 * 2];
+        BitConverter.TryWriteBytes(pal.AsSpan(0), 40u);
+        BitConverter.TryWriteBytes(pal.AsSpan(4), 3);
+        BitConverter.TryWriteBytes(pal.AsSpan(8), 2);
+        BitConverter.TryWriteBytes(pal.AsSpan(12), (ushort)1);
+        BitConverter.TryWriteBytes(pal.AsSpan(14), (ushort)8);
+        pal[40 + 7 * 4] = 0x22; pal[40 + 7 * 4 + 1] = 0x44; pal[40 + 7 * 4 + 2] = 0x88;
+        for (int row = 0; row < 2; row++) for (int x = 0; x < 3; x++) pal[40 + 1024 + row * 4 + x] = 7;
+        AssertImage(ImageCapture.Decode([new ImageCandidate("CF_DIB", ImageKind.Dib, pal)]).Format?.Data, (3, 2), (0x88, 0x44, 0x22), "8-bit palette");
+
+        // 16-bit 565 BI_BITFIELDS (masks after the header): pure green.
+        var d565 = new byte[40 + 12 + 4 * 2];
+        BitConverter.TryWriteBytes(d565.AsSpan(0), 40u);
+        BitConverter.TryWriteBytes(d565.AsSpan(4), 2);
+        BitConverter.TryWriteBytes(d565.AsSpan(8), 2);
+        BitConverter.TryWriteBytes(d565.AsSpan(12), (ushort)1);
+        BitConverter.TryWriteBytes(d565.AsSpan(14), (ushort)16);
+        BitConverter.TryWriteBytes(d565.AsSpan(16), 3u);
+        BitConverter.TryWriteBytes(d565.AsSpan(40), 0xF800u);
+        BitConverter.TryWriteBytes(d565.AsSpan(44), 0x07E0u);
+        BitConverter.TryWriteBytes(d565.AsSpan(48), 0x001Fu);
+        for (int i = 52; i < d565.Length; i += 2) BitConverter.TryWriteBytes(d565.AsSpan(i), (ushort)0x07E0);
+        AssertImage(ImageCapture.Decode([new ImageCandidate("CF_DIB", ImageKind.Dib, d565)]).Format?.Data, (2, 2), (0, 0xFF, 0), "16-bit 565");
+
+        // RLE8 (the managed decoder leaves it to GDI+ / WIC): 4 × 2, every pixel palette entry 1.
+        var rle = new List<byte>();
+        var head = new byte[40 + 256 * 4];
+        BitConverter.TryWriteBytes(head.AsSpan(0), 40u);
+        BitConverter.TryWriteBytes(head.AsSpan(4), 4);
+        BitConverter.TryWriteBytes(head.AsSpan(8), 2);
+        BitConverter.TryWriteBytes(head.AsSpan(12), (ushort)1);
+        BitConverter.TryWriteBytes(head.AsSpan(14), (ushort)8);
+        BitConverter.TryWriteBytes(head.AsSpan(16), 1u);       // BI_RLE8
+        BitConverter.TryWriteBytes(head.AsSpan(20), 8u);       // biSizeImage (required for RLE)
+        head[40 + 4] = 0x10; head[40 + 5] = 0x70; head[40 + 6] = 0xD0;
+        rle.AddRange(head);
+        rle.AddRange(new byte[] { 4, 1, 0, 0, 4, 1, 0, 1 });   // run, end of line, run, end of bitmap
+        var rr = ImageCapture.Decode([new ImageCandidate("CF_DIB", ImageKind.Dib, rle.ToArray())]);
+        AssertImage(rr.Format?.Data, (4, 2), (0xD0, 0x70, 0x10), "RLE8");
+        notes.Add($"RLE8: {rr.Decoder}");
+
+        // Nothing can decode it (BI_JPEG with garbage): the raw CF_DIB is kept, sized from the header.
+        var junk = new byte[40 + 64];
+        BitConverter.TryWriteBytes(junk.AsSpan(0), 40u);
+        BitConverter.TryWriteBytes(junk.AsSpan(4), 33);
+        BitConverter.TryWriteBytes(junk.AsSpan(8), 22);
+        BitConverter.TryWriteBytes(junk.AsSpan(12), (ushort)1);
+        BitConverter.TryWriteBytes(junk.AsSpan(16), 4u);       // BI_JPEG
+        for (int i = 40; i < junk.Length; i++) junk[i] = 0x5A;
+        var rj = ImageCapture.Decode([new ImageCandidate("CF_DIB", ImageKind.Dib, junk)]);
+        Assert(rj.IsRaw && rj.Format?.Type == ClipTypes.RawDib && rj.Size == (33, 22), $"undecodable DIB not kept raw ({rj.Decoder})");
+        Assert(ClipboardMonitor.Describe(null, null, rj.Size, 100) == "Image (33 × 22)", "raw image description");
+        notes.Add("raw keep ok");
+
+        // A padded PNG (GlobalSize / IStream rounding) is trimmed, not rejected.
+        var png = TestPng(4, 4, 1, 2, 3);
+        var rp = ImageCapture.Decode([new ImageCandidate("PNG", ImageKind.Png, png.Concat(new byte[100]).ToArray())]);
+        Assert(rp.Format is not null && rp.Format.Data.Length == png.Length, "padded PNG not trimmed");
+        return string.Join("; ", notes);
     }
 
     private static string Wildcards()
@@ -358,6 +520,186 @@ internal static class SelfTestRunner
     }
 
     /// <summary>
+    /// A Qt-style OLE data object (what Lightshot's Copy hands to OleSetClipboard): every format is rendered only when a
+    /// reader asks (delayed rendering). CF_DIB / CF_DIBV5 come as TYMED_HGLOBAL; "PNG" only as TYMED_ISTREAM.
+    /// </summary>
+    [ComVisible(true)]
+    public sealed class QtStyleDataObject : ComTypes.IDataObject
+    {
+        private const int DV_E_FORMATETC = unchecked((int)0x80040064), DV_E_TYMED = unchecked((int)0x80040069),
+            OLE_E_ADVISENOTSUPPORTED = unchecked((int)0x80040003), DATA_S_SAMEFORMATETC = 0x00040130, S_OK = 0;
+        private readonly List<(short Cf, ComTypes.TYMED Tymed, byte[] Data)> _formats = new();
+        public int Renders;
+
+        public QtStyleDataObject Add(uint format, ComTypes.TYMED tymed, byte[] data)
+        {
+            _formats.Add((unchecked((short)format), tymed, data));
+            return this;
+        }
+
+        public void GetData(ref ComTypes.FORMATETC format, out ComTypes.STGMEDIUM medium)
+        {
+            medium = default;
+            foreach (var f in _formats)
+            {
+                if (f.Cf != format.cfFormat) continue;
+                if ((format.tymed & f.Tymed) == 0) throw new COMException("unsupported medium", DV_E_TYMED);
+                Interlocked.Increment(ref Renders);
+                if (f.Tymed == ComTypes.TYMED.TYMED_HGLOBAL)
+                {
+                    medium.tymed = ComTypes.TYMED.TYMED_HGLOBAL;
+                    medium.unionmember = ClipboardIO.ToHGlobal(f.Data);
+                    return;
+                }
+                // A stream over an HGLOBAL (its size is GlobalSize, so the PNG may be followed by zero padding, as
+                // with real apps); the reader releases it through ReleaseStgMedium.
+                var hg = ClipboardIO.ToHGlobal(f.Data);
+                int hr = Native.CreateStreamOnHGlobal(hg, true, out var stream);
+                if (hr != 0) { Native.GlobalFree(hg); Marshal.ThrowExceptionForHR(hr); }
+                medium.tymed = ComTypes.TYMED.TYMED_ISTREAM;
+                medium.unionmember = stream;
+                return;
+            }
+            throw new COMException("unsupported format", DV_E_FORMATETC);
+        }
+
+        public void GetDataHere(ref ComTypes.FORMATETC format, ref ComTypes.STGMEDIUM medium) => throw new NotImplementedException();
+
+        public int QueryGetData(ref ComTypes.FORMATETC format)
+        {
+            foreach (var f in _formats)
+                if (f.Cf == format.cfFormat) return (format.tymed & f.Tymed) != 0 ? S_OK : DV_E_TYMED;
+            return DV_E_FORMATETC;
+        }
+
+        public int GetCanonicalFormatEtc(ref ComTypes.FORMATETC formatIn, out ComTypes.FORMATETC formatOut)
+        {
+            formatOut = formatIn;
+            formatOut.ptd = IntPtr.Zero;
+            return DATA_S_SAMEFORMATETC;
+        }
+
+        public void SetData(ref ComTypes.FORMATETC formatIn, ref ComTypes.STGMEDIUM medium, bool release) => throw new NotImplementedException();
+
+        public ComTypes.IEnumFORMATETC EnumFormatEtc(ComTypes.DATADIR direction)
+        {
+            if (direction != ComTypes.DATADIR.DATADIR_GET) throw new NotImplementedException();
+            return new FormatEnumerator(_formats.Select(f => new ComTypes.FORMATETC
+            {
+                cfFormat = f.Cf, dwAspect = ComTypes.DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = f.Tymed,
+            }).ToArray());
+        }
+
+        public int DAdvise(ref ComTypes.FORMATETC pFormatetc, ComTypes.ADVF advf, ComTypes.IAdviseSink adviseSink, out int connection)
+        {
+            connection = 0;
+            return OLE_E_ADVISENOTSUPPORTED;
+        }
+
+        public void DUnadvise(int connection) => throw new COMException("no advise", OLE_E_ADVISENOTSUPPORTED);
+
+        public int EnumDAdvise(out ComTypes.IEnumSTATDATA? enumAdvise)
+        {
+            enumAdvise = null;
+            return OLE_E_ADVISENOTSUPPORTED;
+        }
+    }
+
+    [ComVisible(true)]
+    public sealed class FormatEnumerator : ComTypes.IEnumFORMATETC
+    {
+        private readonly ComTypes.FORMATETC[] _items;
+        private int _pos;
+
+        public FormatEnumerator(ComTypes.FORMATETC[] items, int pos = 0) { _items = items; _pos = pos; }
+
+        public int Next(int celt, ComTypes.FORMATETC[] rgelt, int[]? pceltFetched)
+        {
+            int n = 0;
+            while (n < celt && _pos < _items.Length) rgelt[n++] = _items[_pos++];
+            if (pceltFetched is { Length: > 0 }) pceltFetched[0] = n;
+            return n == celt ? 0 : 1;
+        }
+
+        public int Skip(int celt)
+        {
+            _pos = Math.Min(_items.Length, _pos + celt);
+            return _pos < _items.Length ? 0 : 1;
+        }
+
+        public int Reset() { _pos = 0; return 0; }
+
+        public void Clone(out ComTypes.IEnumFORMATETC newEnum) => newEnum = new FormatEnumerator(_items, _pos);
+    }
+
+    /// <summary>
+    /// A second clipboard listener in this process, simulating another clipboard manager: on every WM_CLIPBOARDUPDATE (while active) it opens
+    /// the clipboard, holds it for <see cref="HoldMs"/> and then reads <see cref="ReadFormat"/> (forcing delayed rendering
+    /// while it still holds the clipboard), on its own STA thread.
+    /// </summary>
+    private sealed class FakeClipboardManager : IDisposable
+    {
+        private readonly StaWorker _thread = new("ClipFox self-test fake clipboard manager");
+        private readonly MessageWindow _window;
+        public volatile bool Active;
+        public volatile int HoldMs;
+        public uint ReadFormat;
+        public int Holds;
+
+        public FakeClipboardManager()
+        {
+            _window = Wait(_thread.Run(() =>
+            {
+                var w = new MessageWindow("ClipFoxSelfTestFakeClipboardManager");
+                w.Subscribe(OnMessage);
+                if (!Native.AddClipboardFormatListener(w.Handle)) throw new Exception("fake clipboard manager: AddClipboardFormatListener failed");
+                return w;
+            }), "fake clipboard manager start");
+        }
+
+        private bool OnMessage(int msg, IntPtr wParam, IntPtr lParam)
+        {
+            if (msg != Native.WM_CLIPBOARDUPDATE || !Active) return false;
+            if (!Native.OpenClipboard(_window.Handle)) return true;
+            try
+            {
+                Interlocked.Increment(ref Holds);
+                Thread.Sleep(HoldMs);
+                if (ReadFormat != 0)
+                {
+                    var h = Native.GetClipboardData(ReadFormat);
+                    if (h != IntPtr.Zero) _ = Native.GlobalSize(h);
+                }
+            }
+            finally { Native.CloseClipboard(); }
+            return true;
+        }
+
+        public void Dispose()
+        {
+            Active = false;
+            try
+            {
+                Wait(_thread.Run(() => { Native.RemoveClipboardFormatListener(_window.Handle); _window.Dispose(); return true; }), "fake clipboard manager stop");
+            }
+            catch { }
+            _thread.Dispose();
+        }
+    }
+
+    /// <summary>OleSetClipboard from the calling STA thread (retried while the clipboard is busy).</summary>
+    private static bool OleSet(ComTypes.IDataObject data)
+    {
+        Native.OleInitialize(IntPtr.Zero);
+        for (int i = 0; i < 20; i++)
+        {
+            if (Native.OleSetClipboard(data) == 0) return true;
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
+    /// <summary>
     /// The user-facing capture path, end to end on a real desktop: the monitor is created exactly as App.OnStartup
     /// does (new MessageWindow, new ClipboardMonitor, ApplySettings with default settings) on this STA thread, while a
     /// separate STA thread writes the clipboard the way other apps do. Each case must be stored (or skipped for the
@@ -391,25 +733,33 @@ internal static class SelfTestRunner
 
             int Count() => store.Clips(new ClipFilter { Limit = 0 }).Count;
 
-            void Case(string name, Func<bool> write, string? expectStoredText = null, (int W, int H)? expectImage = null, string? expectSkip = null)
+            var storedIds = new List<long>();
+            void Case(string name, Func<bool> write, string? expectStoredText = null, (int W, int H)? expectImage = null, string? expectSkip = null,
+                (byte R, byte G, byte B)? expectColour = null, int timeoutSeconds = 3)
             {
                 int before = Count();
                 long decisions = CaptureDiagnostics.Total;
                 Assert(Wait(writer.Run(write), name), $"{name}: writing the clipboard failed");
-                bool decided = PumpUntil(() => CaptureDiagnostics.Total > decisions && (expectSkip is not null || Count() > before),
-                    TimeSpan.FromSeconds(3));
-                var last = CaptureDiagnostics.Latest()?.Decision ?? "(none)";
+                bool decided = PumpUntil(() => CaptureDiagnostics.Total > decisions
+                        && (expectSkip is not null ? CaptureDiagnostics.Latest()?.Decision.StartsWith("skipped", StringComparison.Ordinal) == true : Count() > before),
+                    TimeSpan.FromSeconds(timeoutSeconds));
+                var lastEntry = CaptureDiagnostics.Latest();
+                var last = lastEntry?.Decision ?? "(none)";
+                var details = lastEntry is { Details.Count: > 0 } ? " [" + string.Join(" | ", lastEntry.Details) + "]" : "";
                 if (expectSkip is not null)
                 {
-                    Assert(decided, $"{name}: no capture decision within 3 s (listener {CaptureDiagnostics.ListenerEvents}, poll {CaptureDiagnostics.PollEvents})");
+                    Assert(decided, $"{name}: no skip decision within {timeoutSeconds} s; last \"{last}\"{details} (listener {CaptureDiagnostics.ListenerEvents}, poll {CaptureDiagnostics.PollEvents})");
                     Assert(last.Contains(expectSkip, StringComparison.Ordinal), $"{name}: expected a skip ({expectSkip}), got \"{last}\"");
                     Assert(Count() == before, $"{name}: content was stored but must be skipped");
                     report.Add($"{name}: skipped");
                     return;
                 }
-                Assert(decided, $"{name}: not stored within 3 s; last decision \"{last}\" (listener {CaptureDiagnostics.ListenerEvents}, poll {CaptureDiagnostics.PollEvents})");
+                Assert(decided, $"{name}: not stored within {timeoutSeconds} s; last decision \"{last}\"{details} (listener {CaptureDiagnostics.ListenerEvents}, poll {CaptureDiagnostics.PollEvents})");
+                // Let a re-queued or duplicate capture of the same change settle before counting.
+                PumpUntil(() => false, TimeSpan.FromMilliseconds(150));
                 Assert(Count() == before + 1, $"{name}: expected one new clip, store has {Count() - before}");
                 var clip = store.Clips(new ClipFilter { Limit = 1 })[0];
+                storedIds.Add(clip.Id);
                 if (expectStoredText is not null)
                 {
                     var data = store.Data(clip.Id, ClipTypes.PlainText);
@@ -418,9 +768,12 @@ internal static class SelfTestRunner
                 if (expectImage is { } size)
                 {
                     var png = store.Data(clip.Id, ClipTypes.Png);
-                    Assert(png is not null && ImageConvert.PngSize(png) == size, $"{name}: stored image missing or wrong size");
+                    Assert(png is not null && ImageConvert.PngSize(png) == size, $"{name}: stored image missing or wrong size; decision \"{last}\"{details}");
+                    if (expectColour is { } colour) AssertImage(png, size, colour, name);
+                    Assert(clip.Text == $"Image ({size.W} × {size.H})", $"{name}: description \"{clip.Text}\"");
                 }
-                report.Add($"{name}: stored");
+                var how = last.IndexOf(" from ", StringComparison.Ordinal) is int k and >= 0 ? last[(k + 6)..].TrimEnd(')') : "";
+                report.Add($"{name}: stored{(how.Length > 0 ? $" ({how})" : "")}");
             }
 
             const string plain = "ClipFox capture test: plain Unicode text ✓";
@@ -445,7 +798,7 @@ internal static class SelfTestRunner
             var (shotDib, _) = ImageConvert.ToDibs(shot);
             Assert(shotDib is not null, "test DIB");
             Case("(c) PNG + CF_DIB (Snipping Tool style)", () => RawWrite(hwnd,
-                (ClipFormats.Png, shot), (Native.CF_DIB, shotDib!), (ClipFormats.CanUploadToCloud, Dword(0))), expectImage: (5, 4));
+                (ClipFormats.Png, shot), (Native.CF_DIB, shotDib!), (ClipFormats.CanUploadToCloud, Dword(0))), expectImage: (5, 4), expectColour: (0xF0, 0x80, 0x20));
 
             byte[]? directDib = null;
             Case("(d) CF_BITMAP only", () =>
@@ -463,7 +816,7 @@ internal static class SelfTestRunner
                     return true;
                 }
                 finally { Native.CloseClipboard(); }
-            }, expectImage: (6, 3));
+            }, expectImage: (6, 3), expectColour: (0x10, 0xC0, 0x40));
             Assert(directDib is not null && ImageConvert.DibToPng(directDib) is { } dp && ImageConvert.PngSize(dp) == (6, 3), "CF_BITMAP → DIB (GetDIBits) failed");
 
             var lazy = new LazyTextDataObject(delayed);
@@ -477,22 +830,90 @@ internal static class SelfTestRunner
             }, expectStoredText: delayed);
             Assert(lazy.Renders > 0, "(e) the data object was never asked to render");
 
-            Case("(f) CanIncludeInClipboardHistory=0", () => RawWrite(hwnd,
-                (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z("private: must not be stored")), (ClipFormats.CanIncludeInHistory, Dword(0))),
-                expectSkip: "CanIncludeInClipboardHistory=0");
+            // (f) / (iv) Same as other clipboard managers: "don't show in clipboard history" alone is recorded by default...
+            const string noHistory = "ClipFox capture test: CanIncludeInClipboardHistory = 0 is recorded, as other clipboard managers do";
+            Case("(f) CanIncludeInClipboardHistory=0 ⇒ stored (as other clipboard managers do)", () => RawWrite(hwnd,
+                (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z(noHistory)), (ClipFormats.CanIncludeInHistory, Dword(0))), expectStoredText: noHistory);
+            // ...and skipped only with the stricter setting.
+            AppServices.Ui.SkipNoHistoryCopies = true;
+            try
+            {
+                Case("(f2) CanIncludeInClipboardHistory=0 with the strict setting ⇒ skipped", () => RawWrite(hwnd,
+                    (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z("strict: must not be stored")), (ClipFormats.CanIncludeInHistory, Dword(0))),
+                    expectSkip: "CanIncludeInClipboardHistory=0");
+            }
+            finally { AppServices.Ui.SkipNoHistoryCopies = false; }
             Case("(g) ClipFox's own marker", () => ClipboardIO.Write(hwnd, new ClipboardPayload { Text = "own write: must not be stored" }),
                 expectSkip: "own write");
-            Case("(h) ExcludeClipboardContentFromMonitorProcessing", () => RawWrite(hwnd,
+            Case("(h) / (v) ExcludeClipboardContentFromMonitorProcessing ⇒ skipped", () => RawWrite(hwnd,
                 (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z("excluded: must not be stored")), (ClipFormats.ExcludeFromMonitor, Dword(1))),
                 expectSkip: "ExcludeClipboardContentFromMonitorProcessing");
+            Case("(h2) Clipboard Viewer Ignore ⇒ skipped", () => RawWrite(hwnd,
+                (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z("viewer ignore: must not be stored")), (ClipFormats.ViewerIgnore, Dword(1))),
+                expectSkip: "Clipboard Viewer Ignore");
+
+            // (i) The user's case: Lightshot (Qt) Copy → OleSetClipboard with a delayed-rendering IDataObject offering
+            // CF_DIB (BI_BITFIELDS, masks after a 40-byte header), CF_DIBV5 (+ profile) and "PNG" as TYMED_ISTREAM.
+            (byte R, byte G, byte B) qtColour = (0x11, 0x99, 0xEE);
+            QtStyleDataObject QtObject(int w, int h, (byte R, byte G, byte B) c) => new QtStyleDataObject()
+                .Add(Native.CF_DIB, ComTypes.TYMED.TYMED_HGLOBAL, QtBitfieldsDib(w, h, c.R, c.G, c.B))
+                .Add(Native.CF_DIBV5, ComTypes.TYMED.TYMED_HGLOBAL, V5DibWithProfile(w, h, c.R, c.G, c.B))
+                .Add(ClipFormats.Png, ComTypes.TYMED.TYMED_ISTREAM, TestPng(w, h, c.R, c.G, c.B));
+            var qt = QtObject(23, 17, qtColour);
+            Case("(i) Qt-style image (OLE delayed rendering: CF_DIB BI_BITFIELDS, CF_DIBV5, PNG as IStream)", () => OleSet(qt),
+                expectImage: (23, 17), expectColour: qtColour, timeoutSeconds: 8);
+            Assert(qt.Renders > 0, "(i) the Qt-style data object was never asked to render");
+
+            using var otherManager = new FakeClipboardManager();
+            // (ii) The same while a second clipboard manager opens the clipboard on the change, holds it for
+            // 800 ms and then reads CF_DIB. Before 2.0.2 ClipFox gave up after ~0.4 s: "clipboard busy", copy lost.
+            (byte R, byte G, byte B) otherManagerColour = (0xE0, 0x40, 0x90);
+            var qt2 = QtObject(31, 13, otherManagerColour);
+            otherManager.HoldMs = 800; otherManager.ReadFormat = Native.CF_DIB; otherManager.Active = true;
+            int holdsBefore = otherManager.Holds;
+            try
+            {
+                Case("(ii) Qt-style image while another clipboard manager holds the clipboard for 800 ms", () => OleSet(qt2),
+                    expectImage: (31, 13), expectColour: otherManagerColour, timeoutSeconds: 12);
+            }
+            finally { otherManager.Active = false; }
+            Assert(otherManager.Holds > holdsBefore, "(ii) the simulated clipboard manager never opened the clipboard");
+            var waited2 = CaptureDiagnostics.Recent().FirstOrDefault()?.Details.FirstOrDefault(d => d.StartsWith("clipboard was held", StringComparison.Ordinal));
+            report.Add(waited2 is not null ? $"(ii) contention reproduced: {waited2}" : "(ii) note: ClipFox opened the clipboard before the simulated manager");
+
+            // (iii) CF_BITMAP only, while another thread holds the clipboard for 1.5 s.
+            otherManager.HoldMs = 1500; otherManager.ReadFormat = 0; otherManager.Active = true;
+            holdsBefore = otherManager.Holds;
+            try
+            {
+                Case("(iii) CF_BITMAP-only image while the clipboard is held for 1.5 s", () =>
+                {
+                    var bits = new byte[12 * 9 * 4];
+                    for (int i = 0; i < bits.Length; i += 4) { bits[i] = 0x33; bits[i + 1] = 0x66; bits[i + 2] = 0xCC; }
+                    var hbmp = Native.CreateBitmap(12, 9, 1, 32, bits);
+                    if (hbmp == IntPtr.Zero || !ClipboardIO.TryOpen(hwnd)) return false;
+                    try
+                    {
+                        if (!Native.EmptyClipboard()) return false;
+                        if (Native.SetClipboardData(Native.CF_BITMAP, hbmp) == IntPtr.Zero) { Native.DeleteObject(hbmp); return false; }
+                        return true;
+                    }
+                    finally { Native.CloseClipboard(); }
+                }, expectImage: (12, 9), expectColour: (0xCC, 0x66, 0x33), timeoutSeconds: 12);
+            }
+            finally { otherManager.Active = false; }
+            Assert(otherManager.Holds > holdsBefore, "(iii) the clipboard was never held by the other thread");
+            var waited3 = CaptureDiagnostics.Recent().FirstOrDefault()?.Details.FirstOrDefault(d => d.StartsWith("clipboard was held", StringComparison.Ordinal));
+            if (waited3 is not null) report.Add($"(iii) contention reproduced: {waited3}");
 
             // Exactly the expected clips, and the Quick Paste window's query (after Show) returns them newest first.
-            Assert(Count() == 6, $"store has {Count()} clips, expected 6");
+            Assert(Count() == storedIds.Count, $"store has {Count()} clips, expected {storedIds.Count}");
             var shown = store.Clips(QuickPasteQuery.Build(null, "", AppServices.Ui, AppServices.Settings));
-            Assert(shown.Count == 6, $"Quick Paste query returns {shown.Count} clips, expected 6");
-            Assert(shown[0].Text == delayed && shown[^1].Text == plain, "Quick Paste order is not newest first");
-            Assert(shown.Any(c => c.Text == noCloud) && shown.Any(c => c.Text == forms), "Quick Paste query misses a clip");
-            return $"{string.Join("; ", report)}; Quick Paste query ok; listener events {CaptureDiagnostics.ListenerEvents}, " +
+            Assert(shown.Count == storedIds.Count, $"Quick Paste query returns {shown.Count} clips, expected {storedIds.Count}");
+            Assert(shown.Select(c => c.Id).SequenceEqual(Enumerable.Reverse(storedIds)), "Quick Paste order is not newest first");
+            Assert(shown.Any(c => c.Text == noCloud) && shown.Any(c => c.Text == forms) && shown.Any(c => c.Text == delayed)
+                   && shown.Any(c => c.Text == noHistory) && shown.Any(c => c.Text == plain), "Quick Paste query misses a clip");
+            return $"{string.Join("; ", report)}; {storedIds.Count} clips; Quick Paste query ok; listener events {CaptureDiagnostics.ListenerEvents}, " +
                    $"poll events {CaptureDiagnostics.PollEvents}, listener registered {monitor.ListenerRegistered}";
         }
         finally

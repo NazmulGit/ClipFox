@@ -111,24 +111,36 @@ screenshots, text-only paste / save clipboard / new sticky note unset.
 - **Clipboard capture**: `AddClipboardFormatListener` on the hidden window, backed up by a 500 ms
   `GetClipboardSequenceNumber` poll (a missed or undelivered WM_CLIPBOARDUPDATE never loses a copy). Changes are
   debounced (`CaptureDebounceMs`, default 120 ms, Normal-priority timer) and de-duplicated by the sequence number,
-  which is only consumed once the capture gate is taken (a copy made during a capture is retried, not dropped). Reads
-  and image conversion run on a dedicated STA thread (`StaWorker`) that opens the clipboard with its own window, with
-  up to 12 retries (10 → 40 ms); a delayed-rendered format that comes back null is retried once after 100 ms. Writes run
-  on the UI thread with the hidden window as owner (`EmptyClipboard` needs an owner). Only HGLOBAL formats are ever
-  `GlobalLock`ed (GDI/metafile/private formats are skipped; registered formats such as "PNG" are HGLOBALs). Per-format
-  cap 64 MiB, plus `MaxClipSizeBytes` (rich extras dropped first). Every outcome is recorded in `CaptureDiagnostics`.
-- **Ignore markers** (checked before any data is copied), as Windows clipboard history does: `ClipFoxInternal` (our
-  writes), `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, `CanIncludeInClipboardHistory`=0.
-  `CanUploadToCloudClipboard`=0 only opts out of cloud sync (Snipping Tool sets it) and is recorded. Pasting/copying a
-  locked note adds the exclusion formats.
+  which is only consumed once the capture gate is taken; an update that arrives while a capture runs is queued and
+  handled as soon as it ends. Reads and image conversion run on a dedicated STA thread (`StaWorker`) that opens the
+  clipboard with its own window. **Contention (another clipboard manager reading the same copy)**: the
+  reader waits up to 3 s for the clipboard (10/20/40/80 ms, then 100 ms steps; the holder's process is noted); a read
+  whose formats are listed but whose content comes back empty (delayed rendering not ready) is repeated up to 4 times
+  (150/300/600/1200 ms) — if the sequence number changed meanwhile the newer content is read; if the clipboard stays
+  busy, the capture is re-queued (sequence not consumed) up to 3 times. A delayed-rendered format that comes back null
+  is also retried once after 100 ms inside a read. Writes run on the UI thread with the hidden window as owner
+  (`EmptyClipboard` needs an owner). Only HGLOBAL formats are ever `GlobalLock`ed (GDI/metafile/private formats are
+  skipped; registered formats such as "PNG" are HGLOBALs). Per-format cap 64 MiB (256 MiB for images), plus
+  `MaxClipSizeBytes` (rich extras dropped first). Every outcome, with its retry and decoder notes, is recorded in
+  `CaptureDiagnostics` (Settings › Diagnostics, tray › Clipboard diagnostics…, Copy report; never contents).
+- **Ignore markers** (checked before any data is copied), as other clipboard managers do: `ClipFoxInternal` (our writes),
+  `ExcludeClipboardContentFromMonitorProcessing` (KeePass, Bitwarden, 1Password…), `Clipboard Viewer Ignore`.
+  `CanIncludeInClipboardHistory`=0 is recorded by default (Advanced › "Also skip copies marked 'don't show in clipboard
+  history'" skips it; text-only paste of such content keeps it private); `CanUploadToCloudClipboard`=0 only opts out of
+  cloud sync and is recorded. Pasting/copying a locked note adds the exclusion formats.
 - **Formats**: CF_UNICODETEXT → `public.utf8-plain-text`; "Rich Text Format" → `public.rtf`; "HTML Format" →
-  `public.html` (fragment via `CfHtml.ExtractFragment(byte[])`, byte offsets); "PNG", else CF_DIBV5, else CF_DIB, else CF_BITMAP
-  (HBITMAP → 32-bpp top-down DIB with `GetDIBits`) → PNG via `DibCodec` (V4/V5 headers, BI_BITFIELDS, top-down rows,
-  32-bpp alpha with the all-zero-alpha rule, paletted, BI_PNG; RLE falls back to WIC; header validated: size, planes,
-  bpp, compression, palette, stride × height ≤ buffer; ≤ 30 000 px a side, 120 MP);
-  CF_HDROP → `public.file-url`. RTF-only copies get plain text derived by WPF's RTF reader; HTML-only copies via
-  `HtmlToMarkdown.PlainText`. Writes: CF_UNICODETEXT, RTF, HTML Format (`CfHtml.WrapBytes`), PNG + CF_DIBV5 (32-bpp,
-  alpha) + CF_DIB (24-bpp on white), CF_HDROP (DROPFILES, wide).
+  `public.html` (fragment via `CfHtml.ExtractFragment(byte[])`, byte offsets); CF_HDROP → `public.file-url`.
+  **Images** (`ImageCapture`): candidates are read in order "PNG" / "image/png" (trimmed to IEND; via OLE
+  `OleGetClipboard` + TYMED_ISTREAM if the Win32 read returns nothing), CF_DIBV5, CF_DIB, "JFIF" / "image/jpeg",
+  CF_BITMAP (+ CF_PALETTE, `GetDIBits`, else GDI+ `Image.FromHbitmap`), stopping at the first that will certainly
+  decode; then a complete PNG is stored as is, a DIB goes through `DibCodec` (managed: BITMAPINFOHEADER/V4/V5,
+  BI_RGB 1/4/8/16/24/32 with palettes, BI_BITFIELDS/BI_ALPHABITFIELDS 16/32 with masks after a 40-byte header as Qt
+  writes them or inside V4/V5 headers, repeated masks, top-down, biSizeImage 0, short last row, V5 profile before or
+  after the bits, all-zero alpha ⇒ opaque, BI_PNG; header validated, ≤ 30 000 px a side, 120 MP), then GDI+
+  (`System.Drawing` behind a BITMAPFILEHEADER), then WIC; JPEG through WIC then GDI+. If every decoder fails the raw
+  CF_DIB is kept as `com.clipfox.dib` ("Image (W × H)" from the header; pasting writes CF_DIB back). RTF-only copies get
+  plain text derived by WPF's RTF reader; HTML-only copies via `HtmlToMarkdown.PlainText`. Writes: CF_UNICODETEXT, RTF,
+  HTML Format (`CfHtml.WrapBytes`), PNG + CF_DIBV5 (32-bpp, alpha) + CF_DIB (24-bpp on white), CF_HDROP (DROPFILES, wide).
 - **Source app**: `GetClipboardOwner` → process (QueryFullProcessImageName), else the foreground window. Stored as the
   exe name (`chrome.exe`). Include/exclude lists are `;`-separated wildcards on the name, the bare name or the path.
 - **Paste**: the popup records `GetForegroundWindow()` before showing (taskbar/desktop ignored). After writing the
@@ -161,7 +173,8 @@ screenshots, text-only paste / save clipboard / new sticky note unset.
 Checks (PASS / FAIL / SKIP): temp store add/dedupe/group/search/delete; lock → placeholder → delete protection →
 unlock → remove lock → deliberate delete, PBKDF2 wrap, DPAPI; CfHtml round trip; PNG → DIB/DIBV5 → PNG and malformed
 DIB rejection; wildcard matcher; clip shortcut encoding; settings.json + app-settings.json round trip (temp files);
-hidden message window; clipboard write of text + HTML + PNG with the marker, read back, exclusion formats, registered
+image decoder chain on the Qt BI_BITFIELDS layout, V5 + profile, 8-bit palette, 16-bit 565, RLE8 (GDI+/WIC), padded PNG
+and the raw-keep fallback, with pixel colours checked; hidden message window; clipboard write of text + HTML + PNG with the marker, read back, exclusion formats, registered
 formats treated as HGLOBALs; RegisterHotKey/UnregisterHotKey of Ctrl+Alt+Shift+F24 (F23/F22 fallback); monitor
 enumeration + 1×1 BitBlt (SKIP when no display); Credential Manager write/read/delete of `ClipFox/selftest-<random>`
 (SKIP on ERROR_NO_SUCH_LOGON_SESSION).
@@ -170,11 +183,17 @@ enumeration + 1×1 BitBlt (SKIP when no display); Credential Manager write/read/
 `ClipboardMonitor`, `ApplySettings` with default settings, a temp store), a GC is forced, and a separate STA thread
 writes the clipboard: (a) Unicode text, (a2) WinForms `Clipboard.SetText`, (b) text + `CanUploadToCloudClipboard`=0,
 (c) PNG + CF_DIB like Snipping Tool, (d) CF_BITMAP only (plus the `GetDIBits` path directly), (e) an OLE data object
-with delayed rendering, (f) `CanIncludeInClipboardHistory`=0, (g) ClipFox's marker, (h)
-`ExcludeClipboardContentFromMonitorProcessing`. The dispatcher is pumped up to 3 s per case; (a)–(e) must be stored
-with the right text / image size, (f)–(h) skipped for the right reason, the store must hold exactly six clips and
-`QuickPasteQuery` (the popup's query after Show) must return them newest first. The result line reports how many
-changes arrived through the listener and through polling. The user's clipboard is backed up and restored.
+with delayed rendering, (f) `CanIncludeInClipboardHistory`=0 (stored, as other clipboard managers do) and (f2) the same with the strict
+setting (skipped), (g) ClipFox's marker, (h) `ExcludeClipboardContentFromMonitorProcessing`, (h2) `Clipboard Viewer
+Ignore`, and the Lightshot report: (i) a Qt-style `IDataObject` via `OleSetClipboard` (delayed rendering; CF_DIB
+BI_BITFIELDS with masks after a 40-byte header, CF_DIBV5 with a profile, "PNG" as TYMED_ISTREAM), (ii) the same while a
+second clipboard listener in the process (simulating another clipboard manager) opens the clipboard on the change, holds it 800 ms and then
+reads CF_DIB, (iii) CF_BITMAP only while the clipboard is held for 1.5 s. The dispatcher is pumped up to 3 s per case
+(8–12 s for the image/contention cases); stored cases must have the right text, or the right image size, description
+and pixel colour; skipped cases the right reason; the store must hold exactly the stored clips and `QuickPasteQuery`
+(the popup's query after Show) must return them newest first. The result line reports how each image was decoded,
+whether contention was reproduced, and how many changes arrived through the listener and through polling. The user's
+clipboard is backed up and restored.
 
 Logging is disabled and nothing is written to %APPDATA%. Output: redirected stdout if present, else the parent console
 (`AttachConsole` + `CONOUT$`); `--report <file>` also writes a tab-separated report (CI prints and uploads it). Exit 0/1.
@@ -195,8 +214,9 @@ Logging is disabled and nothing is written to %APPDATA%. Output: redirected stdo
 1. First run: welcome HUD, tray icon (ClipFox.ico), Run key present; turning "Start with Windows" off removes it and a
    restart doesn't re-add it. `--background` start is silent. Second launch opens Quick Paste in the first instance.
 2. Copy from Notepad, Word (RTF + HTML), Chrome/Edge (HTML + PNG image copy), Paint (DIB), Explorer (files), Snipping
-   Tool / Win+Shift+S, a CF_BITMAP-only producer; KeePass/Bitwarden/1Password copies must **not** appear. ClipFox's own
-   pastes must not be re-captured. Settings › Advanced › Clipboard diagnostics lists each decision.
+   Tool / Win+Shift+S, Lightshot (Qt) Copy with another clipboard manager running at the same time, a CF_BITMAP-only producer;
+   KeePass/Bitwarden/1Password copies must **not** appear. ClipFox's own
+   pastes must not be re-captured. Settings › Diagnostics (tray › Clipboard diagnostics…) lists each decision; Copy report works.
 3. Ctrl+` at a text caret (Notepad, Word, VS Code, browser address bar) and with no caret; popup on the right monitor,
    inside the work area, correct size on mixed DPI; closes on click elsewhere; Esc restores focus.
 4. Paste into Notepad, Word, Chrome, Windows Terminal/cmd (plain-text apps), an elevated app (expect the HUD

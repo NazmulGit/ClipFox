@@ -108,55 +108,101 @@ internal static class ImageConvert
 
     /// <summary>
     /// Converts a packed DIB (CF_DIB / CF_DIBV5 contents: BITMAPINFOHEADER-family header + optional masks/palette +
-    /// bits) to PNG. The managed decoder (ClipFox.Core.DibCodec: V5 headers, BI_BITFIELDS, top-down rows, 32-bpp alpha,
-    /// paletted) handles almost everything; RLE-compressed DIBs fall back to WIC behind a BITMAPFILEHEADER.
+    /// bits) to PNG: the managed decoder (ClipFox.Core.DibCodec) first, then GDI+ and WIC behind a BITMAPFILEHEADER.
     /// </summary>
-    public static byte[]? DibToPng(byte[] dib)
+    public static byte[]? DibToPng(byte[] dib) => DibToPng(dib, out _);
+
+    /// <summary>As <see cref="DibToPng(byte[])"/>, reporting which decoder succeeded ("managed DIB decoder", "GDI+", "WIC").</summary>
+    public static byte[]? DibToPng(byte[] dib, out string? decoder)
     {
-        if (ClipFox.Core.DibCodec.ToPng(dib) is { } managed) return managed;
+        decoder = null;
+        if (ClipFox.Core.DibCodec.ToPng(dib) is { } managed) { decoder = "managed DIB decoder"; return managed; }
+        if (GdiPlusDibToPng(dib) is { } gdi) { decoder = "GDI+"; return gdi; }
+        if (WicDibToPng(dib) is { } wic) { decoder = "WIC"; return wic; }
+        return null;
+    }
+
+    /// <summary>
+    /// GDI+ fallback (System.Drawing, available because the app uses WinForms): BITMAPFILEHEADER + DIB → Bitmap → PNG.
+    /// Handles what GDI+ handles (RLE, OS/2 headers, odd layouts). An all-zero alpha channel is made opaque.
+    /// </summary>
+    public static byte[]? GdiPlusDibToPng(byte[] dib)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var file = ClipFox.Core.DibCodec.WithFileHeader(dib);
+        if (file is null) return null;
         try
         {
-            if (dib.Length < 40) return null;
-            var span = dib.AsSpan();
-            uint biSize = BinaryPrimitives.ReadUInt32LittleEndian(span[0..]);
-            if (biSize is not (40 or 52 or 56 or 108 or 124) || biSize > dib.Length) return null;
-            int width = BinaryPrimitives.ReadInt32LittleEndian(span[4..]);
-            int height = BinaryPrimitives.ReadInt32LittleEndian(span[8..]);
-            ushort planes = BinaryPrimitives.ReadUInt16LittleEndian(span[12..]);
-            ushort bitCount = BinaryPrimitives.ReadUInt16LittleEndian(span[14..]);
-            uint compression = BinaryPrimitives.ReadUInt32LittleEndian(span[16..]);
-            uint clrUsed = BinaryPrimitives.ReadUInt32LittleEndian(span[32..]);
-            int absH = height == int.MinValue ? 0 : Math.Abs(height);
-            if (planes != 1 || width <= 0 || absH <= 0 || width > MaxDimension || absH > MaxDimension) return null;
-            if ((long)width * absH > MaxPixels) return null;
-            if (bitCount is not (1 or 4 or 8 or 16 or 24 or 32)) return null;
-            // BI_RGB=0, BI_RLE8=1, BI_RLE4=2, BI_BITFIELDS=3, BI_ALPHABITFIELDS=6; JPEG/PNG-in-DIB are rejected.
-            if (compression is not (0 or 1 or 2 or 3 or 6)) return null;
+            using var ms = new MemoryStream(file, writable: false);
+            using var bmp = new System.Drawing.Bitmap(ms);
+            if (bmp.Width <= 0 || bmp.Height <= 0 || (long)bmp.Width * bmp.Height > MaxPixels) return null;
+            if (bmp.PixelFormat == System.Drawing.Imaging.PixelFormat.Format32bppArgb) FixAllZeroAlpha(bmp);
+            using var outMs = new MemoryStream();
+            bmp.Save(outMs, System.Drawing.Imaging.ImageFormat.Png);
+            return outMs.ToArray();
+        }
+        catch { return null; }
+    }
 
-            long masks = biSize == 40 ? compression switch { 3 => 12, 6 => 16, _ => 0 } : 0;
-            long paletteEntries = clrUsed != 0 ? clrUsed : bitCount <= 8 ? 1L << bitCount : 0;
-            if (paletteEntries > 256) return null;
-            long bitsOffset = biSize + masks + paletteEntries * 4;
-            if (bitsOffset > dib.Length) return null;
-            if (compression is 0 or 3 or 6)
+    private static void FixAllZeroAlpha(System.Drawing.Bitmap bmp)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var rect = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+        var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = Math.Abs(data.Stride);
+            var row = new byte[stride];
+            for (int y = 0; y < bmp.Height; y++)
             {
-                long stride = ((long)width * bitCount + 31) / 32 * 4;
-                if (bitsOffset + stride * absH > dib.Length) return null;
+                System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, stride);
+                for (int x = 0; x < bmp.Width; x++) if (row[x * 4 + 3] != 0) return;
             }
+            for (int y = 0; y < bmp.Height; y++)
+            {
+                var p = data.Scan0 + y * data.Stride;
+                System.Runtime.InteropServices.Marshal.Copy(p, row, 0, stride);
+                for (int x = 0; x < bmp.Width; x++) row[x * 4 + 3] = 255;
+                System.Runtime.InteropServices.Marshal.Copy(row, 0, p, stride);
+            }
+        }
+        finally { bmp.UnlockBits(data); }
+    }
 
-            var bmp = new byte[14 + dib.Length];
-            bmp[0] = (byte)'B'; bmp[1] = (byte)'M';
-            BinaryPrimitives.WriteUInt32LittleEndian(bmp.AsSpan(2), (uint)bmp.Length);
-            BinaryPrimitives.WriteUInt32LittleEndian(bmp.AsSpan(10), (uint)(14 + bitsOffset));
-            Buffer.BlockCopy(dib, 0, bmp, 14, dib.Length);
-
-            using var ms = new MemoryStream(bmp, writable: false);
+    /// <summary>WIC fallback: BITMAPFILEHEADER + DIB → BmpBitmapDecoder → PNG.</summary>
+    public static byte[]? WicDibToPng(byte[] dib)
+    {
+        var file = ClipFox.Core.DibCodec.WithFileHeader(dib);
+        if (file is null) return null;
+        try
+        {
+            using var ms = new MemoryStream(file, writable: false);
             var dec = new BmpBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
             if (dec.Frames.Count == 0) return null;
             BitmapSource frame = dec.Frames[0];
-            // 32-bpp BI_RGB DIBs have an undefined 4th byte; most apps leave it 0, which would make the PNG
-            // fully transparent. WIC reports such bitmaps as Bgr32 (alpha ignored), so no fix-up is needed there.
+            if (frame.PixelWidth <= 0 || frame.PixelHeight <= 0 || (long)frame.PixelWidth * frame.PixelHeight > MaxPixels) return null;
+            // 32-bpp BI_RGB DIBs have an undefined 4th byte; WIC reports such bitmaps as Bgr32 (alpha ignored).
             return EncodePng(frame);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Any WIC- or GDI+-decodable image (JPEG, GIF, BMP, TIFF…) → PNG, reporting the decoder.</summary>
+    public static byte[]? EncodedToPng(byte[] data, out string? decoder)
+    {
+        decoder = null;
+        // Full decode (not just a header check), so damaged data falls through to GDI+ instead of being stored as is.
+        if (Decode(data) is { } bmp && EncodePng(bmp) is { } wic) { decoder = "WIC"; return wic; }
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using var ms = new MemoryStream(data, writable: false);
+            using var img = System.Drawing.Image.FromStream(ms, useEmbeddedColorManagement: false, validateImageData: true);
+            if (img.Width <= 0 || img.Height <= 0 || (long)img.Width * img.Height > MaxPixels) return null;
+            using var outMs = new MemoryStream();
+            img.Save(outMs, System.Drawing.Imaging.ImageFormat.Png);
+            decoder = "GDI+";
+            return outMs.ToArray();
         }
         catch { return null; }
     }

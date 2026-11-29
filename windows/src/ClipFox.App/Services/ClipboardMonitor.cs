@@ -12,6 +12,10 @@ namespace ClipFox.App.Services;
 /// dedicated STA thread (clipboard opened with that thread's window, with retries) → convert → ClipStore.AddClip →
 /// retention (debounced). A 500 ms GetClipboardSequenceNumber poll backs up the listener, so a lost or undelivered
 /// WM_CLIPBOARDUPDATE never means a lost copy. Every decision is recorded in <see cref="CaptureDiagnostics"/>.
+/// A busy clipboard never drops a copy: the reader waits up to ~3 s for another app (e.g. a second clipboard manager)
+/// to close it, repeats reads whose delayed-rendered data isn't ready, and if the clipboard stays busy the capture is
+/// re-queued (the sequence number is not consumed). Updates that arrive while a capture runs are queued and handled
+/// right after it.
 /// </summary>
 internal sealed class ClipboardMonitor : IDisposable
 {
@@ -20,11 +24,17 @@ internal sealed class ClipboardMonitor : IDisposable
     private readonly DispatcherTimer _debounce;
     private readonly DispatcherTimer _retention;
     private readonly DispatcherTimer _poll;
+    private readonly DispatcherTimer _busyRetry;
     private readonly StaWorker _reader;
     private readonly SemaphoreSlim _captureGate = new(1, 1);
     private bool _listening, _listenerRegistered, _capturing, _pollNoticeLogged;
     private uint _lastSequence;
     private string _pendingTrigger = "listener";
+    private bool _queuedWhileCapturing;
+    private string _queuedTrigger = "listener";
+    private int _busyRequeues;
+    /// <summary>How often a capture is re-queued while the clipboard stays busy (each try already waits ~3 s).</summary>
+    public const int MaxBusyRequeues = 3;
 
     /// <summary>When set, the next captured clip is filed into this group (quick-copy into group).</summary>
     public long? CaptureNextIntoGroup { get; set; }
@@ -42,6 +52,8 @@ internal sealed class ClipboardMonitor : IDisposable
         _retention.Tick += (_, _) => { _retention.Stop(); RunRetention(); };
         _poll = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
         _poll.Tick += (_, _) => OnPoll();
+        _busyRetry = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
+        _busyRetry.Tick += (_, _) => { _busyRetry.Stop(); Run(force: false, "busy retry"); };
         _reader = new StaWorker("ClipFox clipboard reader");
         _window.Subscribe(OnMessage);
     }
@@ -72,6 +84,7 @@ internal sealed class ClipboardMonitor : IDisposable
         _listening = false;
         _debounce.Stop();
         _poll.Stop();
+        _busyRetry.Stop();
         Log.Info("Clipboard listener stopped");
     }
 
@@ -132,13 +145,20 @@ internal sealed class ClipboardMonitor : IDisposable
     private async Task CaptureAsync(bool force, string trigger)
     {
         if (!force && !AppServices.Settings.ConnectedToClipboard) return;
-        // Take the gate before looking at the sequence number, so a copy made while a capture runs is retried, not lost.
-        if (!await _captureGate.WaitAsync(0)) { Schedule(trigger); return; }
+        // Take the gate before looking at the sequence number, so a copy made while a capture runs is queued (handled
+        // as soon as this capture ends), not lost.
+        if (!await _captureGate.WaitAsync(0))
+        {
+            _queuedWhileCapturing = true;
+            _queuedTrigger = trigger;
+            return;
+        }
         _capturing = true;
         try
         {
             uint seq = Native.GetClipboardSequenceNumber();
             if (!force && seq == _lastSequence) return;
+            uint previousSequence = _lastSequence;
             _lastSequence = seq;
 
             // Source app: the clipboard owner's process, else the foreground window (captured now, on the UI thread).
@@ -162,28 +182,62 @@ internal sealed class ClipboardMonitor : IDisposable
             }
 
             long maxBytes = s.MaxClipSizeBytes > 0 ? s.MaxClipSizeBytes : 0;
-            bool rich = ui.KeepRichFormats;
+            var notes = new List<string>();
+            var readOptions = new ReadOptions
+            {
+                MaxTotalBytes = maxBytes,
+                ReadRich = ui.KeepRichFormats,
+                SkipNoHistory = ui.SkipNoHistoryCopies,
+                Patient = true,
+                Note = n =>
+                {
+                    lock (notes) notes.Add(n);
+                    if (n.StartsWith("clipboard was held", StringComparison.Ordinal)) Interlocked.Increment(ref CaptureDiagnostics.BusyWaits);
+                    else if (n.StartsWith("retry ", StringComparison.Ordinal)) Interlocked.Increment(ref CaptureDiagnostics.ContentRetries);
+                },
+            };
             var reader = _reader;
-            var snap = await reader.Run(() => ClipboardIO.Read(reader.Hwnd, maxBytes, rich));
-            if (snap is null) { CaptureDiagnostics.Record(trigger, "", "skipped: clipboard busy (another app kept it open)"); return; }
+            var snap = await reader.Run(() => ClipboardIO.Read(reader.Hwnd, readOptions));
+            if (snap is null)
+            {
+                // Never drop a copy because the clipboard is busy: un-consume the sequence number and try again.
+                if (!force && _busyRequeues < MaxBusyRequeues)
+                {
+                    _busyRequeues++;
+                    _lastSequence = previousSequence;
+                    Interlocked.Increment(ref CaptureDiagnostics.BusyRequeues);
+                    CaptureDiagnostics.Record(trigger, "", $"clipboard busy: capture re-queued ({_busyRequeues}/{MaxBusyRequeues})", Snapshot(notes));
+                    _busyRetry.Stop();
+                    _busyRetry.Start();
+                    return;
+                }
+                _busyRequeues = 0;
+                CaptureDiagnostics.Record(trigger, "", "skipped: clipboard busy (another app kept it open through every retry)", Snapshot(notes));
+                return;
+            }
+            _busyRequeues = 0;
+            if (snap.Sequence != 0) _lastSequence = snap.Sequence;   // the change actually read (newer if it changed meanwhile)
             var formatNames = ClipFormats.Names(snap.FormatOrder);
             if (snap.IgnoreReason is not null)
             {
-                CaptureDiagnostics.Record(trigger, formatNames, $"skipped: {snap.IgnoreReason}");
+                CaptureDiagnostics.Record(trigger, formatNames, $"skipped: {snap.IgnoreReason}", Snapshot(notes));
                 return;
             }
+            if (snap.NoHistory)
+                lock (notes) notes.Add("marked CanIncludeInClipboardHistory=0: recorded, as other clipboard managers do (Settings › Advanced can skip these)");
 
             int descChars = s.DescTextSize;
-            var built = await reader.Run(() => Convert(snap, descChars));
+            var built = await reader.Run(() => Convert(snap, descChars, n => { lock (notes) notes.Add(n); }));
             if (built.Formats.Count == 0)
             {
                 if (snap.SkippedOversize)
                 {
                     AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
-                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size");
+                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
                 }
                 else CaptureDiagnostics.Record(trigger, formatNames,
-                    snap.ImageSource is not null ? $"skipped: image in {snap.ImageSource} could not be decoded" : "skipped: no format ClipFox records");
+                    snap.ImageListed ? "skipped: image formats are listed but no image data could be read" : "skipped: no format ClipFox records",
+                    Snapshot(notes));
                 return;
             }
 
@@ -211,7 +265,7 @@ internal sealed class ClipboardMonitor : IDisposable
                 if (total > maxBytes)
                 {
                     AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
-                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size");
+                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
                     return;
                 }
             }
@@ -225,7 +279,7 @@ internal sealed class ClipboardMonitor : IDisposable
             if (s.CopyRules is { Count: > 0 } rules)
             {
                 var outcome = CopyRuleEngine.Evaluate(rules, built.Text, sourceApp, SourceApps.DisplayName(sourceApp));
-                if (outcome.Ignore) { CaptureDiagnostics.Record(trigger, formatNames, "skipped: copy rule"); return; }
+                if (outcome.Ignore) { CaptureDiagnostics.Record(trigger, formatNames, "skipped: copy rule", Snapshot(notes)); return; }
                 if (outcome.StripToPlain) built.Formats.RemoveAll(f => f.Type != ClipTypes.PlainText);
                 if (outcome.Text is not null && built.Text is not null && outcome.Text != built.Text)
                 {
@@ -234,7 +288,7 @@ internal sealed class ClipboardMonitor : IDisposable
                     built.Formats.Insert(0, new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(outcome.Text)));
                     built.Description = Describe(outcome.Text, null, null, s.DescTextSize);
                 }
-                if (built.Formats.Count == 0) { CaptureDiagnostics.Record(trigger, formatNames, "skipped: copy rule left no format"); return; }
+                if (built.Formats.Count == 0) { CaptureDiagnostics.Record(trigger, formatNames, "skipped: copy rule left no format", Snapshot(notes)); return; }
                 options.MakeTopSticky = outcome.MakeTopSticky;
                 options.MakeLastSticky = outcome.MakeLastSticky;
                 options.ReplaceTopSticky = outcome.ReplaceTopSticky;
@@ -250,16 +304,17 @@ internal sealed class ClipboardMonitor : IDisposable
             var desc = built.Description;
             var store = AppServices.Store;
             var result = await Task.Run(() => store.AddClip(formats, desc, sourceApp, parent, options));
-            if (result.Kind == AddResultKind.Rejected) { CaptureDiagnostics.Record(trigger, formatNames, "rejected by the store"); return; }
+            if (result.Kind == AddResultKind.Rejected) { CaptureDiagnostics.Record(trigger, formatNames, "rejected by the store", Snapshot(notes)); return; }
             if (neverAutoDelete && store.Clip(result.Id) is { DontAutoDelete: false } kept)
             {
                 kept.DontAutoDelete = true;
                 store.Update(kept);
             }
             var what = string.Join("+", formats.Select(f => ClipTypes.DisplayName(f.Type)));
-            if (snap.ImageSource is not null) what += $" from {snap.ImageSource}";
+            if (built.ImageDecoder is not null) what += $" from {built.ImageDecoder}";
+            if (snap.ReadAttempts > 1) what += $", read {snap.ReadAttempts}×";
             CaptureDiagnostics.Record(trigger, formatNames, result.Kind == AddResultKind.Inserted
-                ? $"stored #{result.Id} ({what})" : $"already in history: moved #{result.Id} to the top ({what})");
+                ? $"stored #{result.Id} ({what})" : $"already in history: moved #{result.Id} to the top ({what})", Snapshot(notes));
 
             ui.CopyCount++;
             AppServices.SaveUiSoon();
@@ -271,7 +326,19 @@ internal sealed class ClipboardMonitor : IDisposable
         {
             _capturing = false;
             _captureGate.Release();
+            if (_queuedWhileCapturing)
+            {
+                // A clipboard update arrived while this capture ran: handle it now (the sequence check skips it when
+                // this capture already read that content).
+                _queuedWhileCapturing = false;
+                Schedule(_queuedTrigger);
+            }
         }
+    }
+
+    private static List<string> Snapshot(List<string> notes)
+    {
+        lock (notes) return notes.ToList();
     }
 
     private static bool IsOwnProcess(string exeName) =>
@@ -282,10 +349,11 @@ internal sealed class ClipboardMonitor : IDisposable
         public List<ClipFormat> Formats = new();
         public string Description = "";
         public string? Text;
+        public string? ImageDecoder;
     }
 
     /// <summary>Snapshot → store formats + description. Runs on the reader's STA thread (image conversion).</summary>
-    private static Built Convert(ClipboardSnapshot snap, int descChars)
+    private static Built Convert(ClipboardSnapshot snap, int descChars, Action<string>? note = null)
     {
         var b = new Built();
         (int W, int H)? imageSize = null;
@@ -319,14 +387,20 @@ internal sealed class ClipboardMonitor : IDisposable
                 }
             }
         }
-        byte[]? png = null;
-        if (snap.Png is not null && ImageConvert.PngSize(snap.Png) is { } ps) { png = snap.Png; imageSize = ps; }
-        else if (snap.Dib is not null)
+        if (snap.Images.Count > 0)
         {
-            png = ImageConvert.DibToPng(snap.Dib);
-            if (png is not null) imageSize = ImageConvert.PngSize(png);
+            // Decoder chain: PNG → CF_DIBV5 → CF_DIB (managed, GDI+, WIC) → JPEG → CF_BITMAP; raw bytes as a last resort.
+            var image = ImageCapture.Decode(snap.Images);
+            foreach (var f in image.Failures) note?.Invoke(f);
+            if (image.Format is not null)
+            {
+                b.Formats.Add(image.Format);
+                imageSize = image.Size;
+                b.ImageDecoder = image.Decoder;
+                note?.Invoke($"image: {image.Decoder}{(image.Size is { } sz ? $", {sz.W}×{sz.H}" : "")}");
+                if (image.IsRaw) Log.Warn($"Clipboard image could not be decoded ({string.Join("; ", image.Failures)}); kept the raw data");
+            }
         }
-        if (png is not null) b.Formats.Add(new ClipFormat(ClipTypes.Png, png));
 
         if (snap.Files is { Count: > 0 })
         {
@@ -336,6 +410,7 @@ internal sealed class ClipboardMonitor : IDisposable
         }
 
         b.Description = Describe(b.Text, snap.Files, imageSize, descChars);
+        if (b.Description.Length == 0 && b.Formats.Any(f => f.Type is ClipTypes.Png or ClipTypes.Jpeg or ClipTypes.RawDib)) b.Description = "Image";
         if (b.Description.Length == 0 && b.Formats.Count > 0) b.Description = ClipTypes.DisplayName(b.Formats[0].Type);
         return b;
     }
@@ -377,6 +452,7 @@ internal sealed class ClipboardMonitor : IDisposable
     public void Dispose()
     {
         Stop();
+        _busyRetry.Stop();
         _window.Unsubscribe(OnMessage);
         _retention.Stop();
         _reader.Dispose();

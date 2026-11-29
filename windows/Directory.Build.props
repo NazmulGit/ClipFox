@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>2.0.1</Version>
+    <Version>2.0.2</Version>
     <Product>ClipFox</Product>
     <Company>ClipFox contributors</Company>
     <Copyright>© 2026 ClipFox contributors · GPL-3.0</Copyright>

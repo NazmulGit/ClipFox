@@ -167,6 +167,8 @@ internal sealed class TrayIcon : IDisposable
         _menu.Items.Add(connected);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
         _menu.Items.Add(new WinForms.ToolStripMenuItem("Settings…", null, (_, _) => OnUi(() => SettingsWindow.ShowTab(null))));
+        _menu.Items.Add(new WinForms.ToolStripMenuItem("Clipboard diagnostics…", null, (_, _) => OnUi(() => SettingsWindow.ShowTab("Diagnostics")))
+            { ToolTipText = "What ClipFox did with each recent copy; Copy report for bug reports" });
         _menu.Items.Add(new WinForms.ToolStripMenuItem("Check for Updates…", null, (_, _) => OpenUrl(ReleasesUrl)));
         _menu.Items.Add(new WinForms.ToolStripMenuItem("About ClipFox", null, (_, _) => OnUi(() => SettingsWindow.ShowTab("About"))));
         _menu.Items.Add(new WinForms.ToolStripSeparator());

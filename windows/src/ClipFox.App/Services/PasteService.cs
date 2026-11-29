@@ -77,7 +77,9 @@ internal sealed class PasteService : IPasteService
             if (frag is not null) text = HtmlToMarkdown.PlainText(frag);
         }
         if (string.IsNullOrEmpty(text)) { AppServices.ShowMessage("The clipboard has no text"); return; }
-        if (!ClipboardIO.Write(_owner, new ClipboardPayload { Text = text, Concealed = snap is { IgnoreReason: not null, HasMarker: false } })) return;
+        // Private source data stays private: re-written text keeps the exclusion / no-history markers.
+        bool concealed = snap is { IgnoreReason: not null, HasMarker: false } || snap is { NoHistory: true, HasMarker: false };
+        if (!ClipboardIO.Write(_owner, new ClipboardPayload { Text = text, Concealed = concealed })) return;
         await SendPasteAsync(target);
     }
 
@@ -168,7 +170,7 @@ internal sealed class PasteService : IPasteService
     private sealed class ClipData
     {
         public string? Text, Html;
-        public byte[]? Rtf, Image;
+        public byte[]? Rtf, Image, RawDib;
         public List<string>? Files;
         public bool Locked;
     }
@@ -187,6 +189,7 @@ internal sealed class PasteService : IPasteService
                 case ClipTypes.Html: d.Html ??= Encoding.UTF8.GetString(f.Data); break;
                 case ClipTypes.Png: d.Image = f.Data; break;                 // PNG wins over other image types
                 case ClipTypes.Jpeg or ClipTypes.Gif or ClipTypes.Tiff: d.Image ??= f.Data; break;
+                case ClipTypes.RawDib: d.RawDib ??= f.Data; break;          // undecodable image: CF_DIB back as is
                 case ClipTypes.FileUrl: d.Files ??= FileUrlsToPaths(Encoding.UTF8.GetString(f.Data)); break;
             }
         }
@@ -247,8 +250,9 @@ internal sealed class PasteService : IPasteService
                 case PasteFormat.Original:
                     return new ClipboardPayload
                     {
-                        Text = d.Text ?? (d.Image is null && d.Files is null ? PlainOf(d) : null),
-                        Rtf = d.Rtf, HtmlFragment = d.Html, Image = d.Image, Files = d.Files, Concealed = concealed,
+                        Text = d.Text ?? (d.Image is null && d.RawDib is null && d.Files is null ? PlainOf(d) : null),
+                        Rtf = d.Rtf, HtmlFragment = d.Html, Image = d.Image, RawDib = d.Image is null ? d.RawDib : null,
+                        Files = d.Files, Concealed = concealed,
                     };
                 case PasteFormat.PlainText:
                     return new ClipboardPayload { Text = PlainOf(d), Concealed = concealed };

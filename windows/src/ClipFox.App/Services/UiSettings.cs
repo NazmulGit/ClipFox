@@ -20,6 +20,12 @@ public sealed class UiSettings
     public string IncludeApps { get; set; } = "";
     public int CaptureDebounceMs { get; set; } = 120;
     public bool KeepRichFormats { get; set; } = true;
+    /// <summary>
+    /// Also skip copies marked "CanIncludeInClipboardHistory" = 0 (don't show in Windows clipboard history). Off by
+    /// default, as other clipboard managers do: password managers also set ExcludeClipboardContentFromMonitorProcessing, which is always
+    /// honoured, while many ordinary apps set only this flag.
+    /// </summary>
+    public bool SkipNoHistoryCopies { get; set; }
 
     // quick paste
     public string PopupPosition { get; set; } = "Caret"; // Caret | Cursor | Previous
@@ -129,6 +135,7 @@ public sealed class UiSettings
     {
         var d = new UiSettings();
         IncludeApps = d.IncludeApps; CaptureDebounceMs = d.CaptureDebounceMs; KeepRichFormats = d.KeepRichFormats;
+        SkipNoHistoryCopies = d.SkipNoHistoryCopies;
         PopupPosition = d.PopupPosition; ShowGroupsSidebar = d.ShowGroupsSidebar; AlwaysOnTop = d.AlwaysOnTop;
         PromptWhenDeleting = d.PromptWhenDeleting; SendPaste = d.SendPaste; HideOnHotkeyIfShown = d.HideOnHotkeyIfShown;
         SaveMultiPaste = d.SaveMultiPaste; SearchFullText = d.SearchFullText; SearchQuickPasteText = d.SearchQuickPasteText;

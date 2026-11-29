@@ -34,7 +34,7 @@ portable `ClipFox.exe`. Click **More info → Run anyway**. You can check the do
 first:
 
 ```powershell
-Get-FileHash .\ClipFox-2.0.1-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\ClipFox-2.0.2-win-x64-setup.exe -Algorithm SHA256
 ```
 
 ## Using it
@@ -89,7 +89,7 @@ Windows, macOS and Linux; the app itself (WPF) builds anywhere (`EnableWindowsTa
 ```sh
 dotnet build windows/ClipFox.slnx          # everything
 dotnet test  windows/ClipFox.slnx          # xUnit tests of ClipFox.Core
-windows/scripts/publish.sh 2.0.1           # self-contained single-file ClipFox.exe for win-x64 and win-arm64,
+windows/scripts/publish.sh 2.0.2           # self-contained single-file ClipFox.exe for win-x64 and win-arm64,
                                            # plus portable zips, in windows/dist/
 ```
 
@@ -97,7 +97,7 @@ Installers are built by CI (`.github/workflows/windows.yml`) with [Inno Setup 6]
 `windows/installer/ClipFox.iss`. To build one locally on Windows after publishing:
 
 ```powershell
-iscc /DArch=x64 /DAppVersion=2.0.1 /DSourceDir=..\dist\win-x64 windows\installer\ClipFox.iss
+iscc /DArch=x64 /DAppVersion=2.0.2 /DSourceDir=..\dist\win-x64 windows\installer\ClipFox.iss
 ```
 
 Layout:
