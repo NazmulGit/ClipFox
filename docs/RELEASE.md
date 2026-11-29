@@ -51,4 +51,5 @@ Then add the Windows artifacts (built by CI) to the same release.
 | Version | Date | Notes |
 |---|---|---|
 | 2.0.0 | 2026-11-29 | First ClipFox release, Mac and Windows: clipboard history, screenshots, Beautify, free uploads, locked notes, cloud sync, Friends |
+| 2.0.2 | 2026-11-29 | Windows: capture every copy (contention with other clipboard managers, all image formats) |
 | 2.0.1 | 2026-11-29 | Brand cleanup: database renamed to `ClipFox.db`, Keychain items and vault labels upgraded, sync folder renamed, Friends protocol v3 |

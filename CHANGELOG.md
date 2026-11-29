@@ -3,6 +3,15 @@
 All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-11-29
+### Fixed (Windows)
+- Copies are never dropped when another clipboard manager is reading at the same time (wait up to 3 s, retry
+  late-rendered images, re-queue instead of marking the copy handled) — screenshots copied from Lightshot and similar
+  tools are saved again.
+- Image decoder chain for PNG, DIB/DIBV5 (Qt bit-field layout, colour profiles, palettes, 16-bit, RLE), JPEG and
+  bitmaps; raw images are kept if conversion fails.
+- Skip rules match other clipboard managers (stricter mode optional); diagnostics in the tray menu.
+
 ## [2.0.1] - 2026-11-29
 ### Fixed (Windows)
 - Every normal copy is recorded again (text, images, other screenshot tools), matching Win+V; copies marked
