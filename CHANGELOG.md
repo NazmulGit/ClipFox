@@ -3,6 +3,28 @@
 All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Added (Windows, preview — not shippable; no server exists)
+- Account sync core (`ClipFox.Core.AccountSync`, opt-in, default **off**): clean-room HPKE (RFC 9180, P-256 /
+  HKDF-SHA256 / AES-256-GCM), CFIT v1 item envelope, signed hash-chained device roster with fork / rollback / withheld
+  entry detection, device approval by safety code or QR, revocation with key rotation and optional "Re-encrypt
+  history", recovery key, outbound filter with hard exclusions and a sensitive-content detector, retention limits.
+  See `docs/kb/account-sync.md`.
+- In-memory test / demo adapters (fake sign-in, in-process relay, fake clock); no network code.
+- Settings › Sync › "Account sync (preview)" demo, hidden unless `"AccountSyncPreview": true` is set in
+  `app-settings.json`; labelled "Demo mode: no server, nothing leaves this PC".
+- Tests for design cases T-C1…T-C4, T-A1…T-A6, T-R1…T-R3, T-S1…T-S3, T-M1…T-M3, T-Q1, T-H1, T-L1, T-P1, T-U1.
+
+### Changed (Windows)
+- The history database gets three additive columns (`NoCloud`, `SyncState`, `SyncItemId`); `user_version` stays 2,
+  so 2.0.x builds keep opening it. Copies marked "don't upload to cloud clipboard" (`CanUploadToCloudClipboard = 0`)
+  are still recorded and are now marked `NoCloud`, which account sync never sends. Folder sync (`.dmsync`) is unchanged.
+
+### Mobile = Paste/Share only
+- Phones do not let apps watch the clipboard. A future ClipFox for iPhone / Android adds clips with Paste or Share
+  and copies a synced clip only when it is tapped (remote / sensitive flags, local-only with expiry). No mobile app
+  exists yet.
+
 ## [2.0.2] - 2026-11-29
 ### Fixed (Windows)
 - Copies are never dropped when another clipboard manager is reading at the same time (wait up to 3 s, retry
