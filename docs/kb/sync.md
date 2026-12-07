@@ -114,3 +114,24 @@ Honest limits: anyone who has the passphrase and the folder can read all synced 
 * `Settings.resetToDefaults()` does not know `Settings.syncKeys`; if "Reset settings" should reset sync, also remove those keys (but keep `syncDeviceID`).
 * Concrete extras beyond `SyncServicing` (used by the tab): `SyncService.hasPassphrase`, `setPassphrase(_:)`, `removePassphrase()`, `devices`, `lastMessage`, `restore(from:passphrase:completion:)`,
   and `Notification.Name.syncStatusChanged`.
+
+## Account sync (folder relay)
+
+Windows preview, opt-in and default **off**, behind `"AccountSyncPreview": true`. **Not implemented on macOS.** It is
+a second, separate feature next to the folder sync described above, and it uses the same idea: a folder that the user's
+cloud app or a LAN/NAS share already syncs, and no ClipFox server. It writes into its own folder,
+`ClipFox Account Sync`, beside `ClipFox Sync`. The `.dmsync` format and the `ClipFox Sync` folder are unchanged, and
+the two can run at the same time (a clip that arrives both ways is stored once).
+
+How it differs from `.dmsync`:
+
+| | Folder sync (`.dmsync`) | Account sync (folder relay) |
+|---|---|---|
+| Secret | One shared passphrase on every computer | Per-device keys; each new device is approved from an existing one with a safety code; one-time recovery key |
+| Unit | Whole-history snapshot per device | One signed, encrypted file per clip; per-device directories; signed hash-chained device roster |
+| Remove a device | Change the passphrase everywhere | Revoke + automatic key rotation |
+| What is sent | Clips by the folder-sync options | Outbound filter: text and links by default, sensitive patterns and hard exclusions never automatic |
+| Platforms | Windows and macOS | Windows only (macOS not implemented; phones not built: Paste/Share only, see `CF-P1-1/PLATFORM_LIMITS.md`) |
+
+On-disk layout, threat-model limits, tests, migration and rollback: `docs/kb/account-sync.md`, section "Account sync
+(folder relay): as built".

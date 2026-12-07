@@ -2,8 +2,9 @@
 
 Status on branch `feat/dec07-p1-sync`: **opt-in, default OFF, not shippable.** This branch contains the Windows/.NET core
 of an end-to-end encrypted account sync, a local in-memory test adapter, tests, an additive schema change and a demo
-section in Settings. **There is no ClipFox sync server, no sign-in, no relay and no network code.** Production needs the
-owner decisions B1–B13 below. The design is `CF-P1-1/SYNC_ARCHITECTURE.md` (with `PLATFORM_LIMITS.md` and `BLOCKER.md`);
+section in Settings. **There is no ClipFox sync server, no sign-in and no network code.** Since CF-I2 a real transport
+exists between Windows devices: the folder relay (a folder the user picks; ciphertext files only), described in
+"Account sync (folder relay): as built" below. Production needs the owner decisions B1–B13 below. The design is `CF-P1-1/SYNC_ARCHITECTURE.md` (with `PLATFORM_LIMITS.md` and `BLOCKER.md`);
 this page describes what was actually built.
 
 The existing folder sync (`docs/kb/sync.md`, `.dmsync` files in the "ClipFox Sync" folder) is unchanged and keeps
@@ -22,6 +23,10 @@ working next to it (test T-M3 and T-U1).
 | Settings | `AccountSyncSettings` (`account-sync-settings.json`, load/save tested); the demo keeps its copy in memory | Same file |
 | Mobile | `MobileClipboardBridge` models the rules on fakes | Android and iOS apps do not exist (B6) |
 | UI | Settings › Sync › "Account sync (preview)" behind `AccountSyncPreview` (default false), wired only to the in-memory hub | Real UI wired to the production transport |
+
+Since CF-I2, on Windows, the folder relay provides a real relay (a user-picked folder), a persisted key store (DPAPI file),
+persisted engine state and a folder mode in the same Settings section, all without a server or sign-in. See "Account
+sync (folder relay): as built" below. The rows above still describe the in-memory demo carrier.
 
 Test-only helpers (`windows/tests/ClipFox.Core.Tests/AccountSyncTestKit.cs`): `ChaosRelay` (drop, duplicate, reorder,
 tamper, replay, stale cursor, withhold / fork / roll back the roster per device), `MaliciousDevice` (valid keys, hostile
@@ -220,6 +225,198 @@ Run: `dotnet test windows/tests/ClipFox.Core.Tests -c Release` (filter `FullyQua
 Extra unit tests: roster verifier (`AccountSyncRosterTests.cs`) and detector / settings (`AccountSyncFilterTests.cs`).
 All payloads are the synthetic values of design §14.1 (`*@clipfox.test`, `CF-SYNTH-*`, `CF-CANARY-*`, published test
 card / IBAN / AWS documentation key, made-up token shapes).
+
+## Account sync (folder relay): as built (CF-I2)
+
+Status: **preview, opt-in, default OFF, Windows only.** The folder relay is a real transport between devices, and it
+needs no ClipFox server. The carrier is a folder the user picks (Google Drive, OneDrive, Dropbox, iCloud Drive, Box or a
+LAN/NAS share). The cloud app or the share copies the files. ClipFox only reads and writes plain files in that folder:
+it has no network code, no sign-in and no push. The engine, crypto, roster, outbound filter and limits are the same as
+above. Only the transport, the key store and the state store are new.
+
+### Platforms (honest status)
+
+| Platform | Folder relay | Evidence |
+|---|---|---|
+| Windows (.NET 10) | **Implemented and tested.** Preview UI behind `AccountSyncPreview`; compiled, not launched in tests | 28 in-process tests (`FolderRelayTests.cs`), 14 two-process tests with separate OS processes (`FolderRelayProcessTests.cs`, peer `windows/tests/ClipFox.SyncPeer`), 11 settings-logic tests (`FolderSyncSetupTests.cs`); whole Core suite 480 tests |
+| macOS | **Not implemented.** The Swift app has only the `.dmsync` folder sync. No account-sync code, no claim | — |
+| Android / Samsung | **Not built.** No app in the repo. Planned as Paste/Share only (`CF-P1-1/PLATFORM_LIMITS.md` §3–§4) | — |
+| iPhone | **Not built.** No app in the repo. Planned as Paste/Share only (`CF-P1-1/PLATFORM_LIMITS.md` §5) | — |
+
+So today two or more **Windows** PCs can sync through a shared folder. A Mac or a phone cannot join.
+
+### Code
+
+| Code (`windows/src/ClipFox.Core/AccountSync/`) | Role |
+|---|---|
+| `FolderRelay/FolderRelayTransport.cs` | `ISyncTransport` + `ITransportInfo` over the folder; `FolderRelayOptions` (caps) |
+| `FolderRelay/FolderFiles.cs` | File names and regexes (`FolderNames`), the container format (`FolderContainer`), safe file I/O (`FolderIo`: capped listing and reads, link refusal, atomic write) |
+| `FolderRelay/FolderIdentityProvider.cs` | "Sign-in" = open the account file in the folder (no email, no provider) |
+| `FolderRelay/FileDeviceKeyStore.cs` | Keys in one file in a private local directory, through an `ISecretProtector`. Refuses a path inside the shared folder |
+| `FolderRelay/FolderSyncSetup.cs` | Non-visual logic of the Settings page (texts, choices, folder validation, caps, device / pending rows, device id file) |
+| `AccountSyncState.cs` | `FileAccountSyncStateStore`: roster head, pinned genesis, cursor, processed ids (no keys, no content) |
+| Engine additions | Optional state store and `ResumeAsync`; `ROSTER_FORK` leads to `PossibleTampering`; transport-side join expiry; items addressed to another device are skipped; an imported `.dmsync` clip that also arrives by account sync is marked Received (no echo) |
+
+App: `ClipFox.App/Services/AccountSyncFolderMode.cs` (DPAPI protector, private directory, preview clip store) and
+`ClipFox.App/UI/SettingsWindow.AccountSync.cs`.
+
+### On-disk layout
+
+Everything lives in `ClipFox Account Sync` inside the chosen folder. If the user picks the `ClipFox Sync` folder itself,
+the parent is used, so the two folders sit side by side. Names hold only random ids, sequence numbers and times.
+
+```
+ClipFox Account Sync/
+  account.cfa                                     CFAC: random account id "fr-<32 hex>"
+  roster/<seq:D10>-<sha256 hex>.cfre              signed roster entry; created exclusively, never changed
+  devices/<DEVICE-ID>/                            one directory per device; only that device writes or deletes in it
+    items/<seq:D10>-<itemid>-<expiry unix s:D11>.cfit   raw CFIT v1 envelope (signed, encrypted, padded)
+    wraps/<TO-DEVICE-ID>-<epoch:D10>-<rand>.cfkw  signed SRK wrap for one device
+    deletes/<itemid>.cfdl                         "delete everywhere" request (the owner device deletes its file)
+    denies/<DEVICE-ID>.cfdn                       signed deny of a join request
+    join.cfjr                                     signed join request (deleted once the device is in the roster)
+    recovery.cfrr                                 recovery-key box (written by an approved device)
+    head.cfhd                                     this device's highest item seq
+```
+
+Every file except `.cfit` uses the container `magic[4] | version 1 | part count | (u32 BE length | bytes)*`.
+
+Rules:
+
+- **Writes are atomic.** The device writes `.tmp-<DEVICE-ID>-<guid>`, flushes it, then renames it. Readers ignore
+  temp names. On its next run a device deletes only its **own** stale temp files.
+- **The roster is append-only.** A device re-reads the roster, checks `prev`, verifies the new entry, and creates
+  `<seq>-<hash>.cfre` exclusively. A name whose hash does not match its content is ignored and counted. Two valid
+  entries at one seq are a fork: `ROSTER_FORK`, and the engine goes to `PossibleTampering`.
+- **Reads are capped.** Listings and file sizes are capped and links are ignored. Unknown names, unknown device
+  directories and files of revoked devices are ignored and counted. A file that does not parse is "not ready"
+  (half-synced) for 3 rounds, then counted as corrupt and skipped.
+- **Each device enforces caps on its own files** at write and prune time; readers enforce the same caps:
+  - item cap 2000 (500–5000);
+  - account size cap 250 MB (25–250 MB);
+  - 6000 files per device directory;
+  - 64 device directories;
+  - 4096 roster files.
+
+  When a cap is reached, the device trims its own oldest items first (`SYNC_STORAGE_FULL_OLDEST_REMOVED`). If other
+  devices' files fill the folder, it refuses to write (`FOLDER_FULL`).
+- **Retention and clock skew.** Retention is a time in the item name. The owner prunes its own items; readers skip
+  items more than 24 h past expiry. The pending-join TTL (15 min) counts from when **this** device first saw the
+  request, so skewed clocks (tested at ±3 days) neither expire requests early nor keep them alive.
+- **Private state stays local.** The relay state (`folder-relay-state.json`), keys, engine state, settings and device
+  id are kept in `%LOCALAPPDATA%\ClipFox\account-sync` (user-only ACL; keys DPAPI-protected) and never in the folder.
+
+### Threat model (exact limits)
+
+What the folder owner or provider (or anyone who can read the folder) sees:
+
+- the number of devices, the number of items per device, file sizes (padded to buckets), times, sequence numbers and
+  expiry times;
+- random ids and public keys;
+- **the joining device's name and platform, in `join.cfjr`, until it is approved.** This is the CF-I1 open issue,
+  unchanged here.
+
+They do **not** see clip content, app names, other device names, keys, email or content hashes: dedupe tags are not
+written to the folder. Test FR-12 (and the scan after every folder test) checks this with canaries and sensitive
+samples.
+
+What a folder writer, or a malicious approved device, **can** do:
+
+- **Delete, truncate or replace files.** Sync then misses items, or stops at `PossibleTampering`; it does not crash.
+  No forgery: items, wraps and roster entries are signed.
+- **Fill the folder.** Readers are capped, and other devices refuse to write (`FOLDER_FULL`). This is a denial of
+  service, not a disclosure.
+- **Replay an old roster.** It is rejected against the stored head (`ROSTER_ROLLBACK`).
+- **Cause a fork.** If two devices legitimately append at the same moment, or a revoked device writes a validly signed
+  entry at a contested seq, sync stops at `PossibleTampering` until the owner resets it. This loses availability, not
+  confidentiality.
+- **Win the creation race.** The first device to write `account.cfa` and the genesis entry wins. A later second
+  "first device" is refused (`ROSTER_CONFLICT`; the UI offers only "Ask to join" once an account exists). Two devices
+  creating at the same moment can fork, which ends in `PossibleTampering`.
+
+Other limits:
+
+- A revoked device keeps what it already downloaded. Re-encrypt history re-encrypts only this device's own items. Old
+  blobs written by other devices stay readable with old epoch keys until they expire or their owners re-encrypt them.
+- Items from a device whose clock is behind by more than retention + 24 h are skipped as expired.
+- The not-ready counter for half-synced files is kept in memory. A process that runs fewer than 3 rounds before exiting
+  never passes a permanently broken file (the `--sync 4` case in FR-7). The app process is long-lived, so this does
+  not affect it.
+- The FR-7 scan-cap result depends on the file system listing order (NTFS: alphabetical).
+- The key file is DPAPI-protected, not hardware-backed (no TPM / CNG isolation).
+- The Trash is not persisted across restarts.
+
+### Settings › Sync › "Account sync (preview)": folder mode
+
+The section is behind `"AccountSyncPreview": true`. The carrier selector offers "Demo (in-memory, nothing leaves this
+PC)" (the default) and "My own folder (Google Drive, OneDrive, Dropbox, iCloud Drive or a LAN/NAS share) – ciphertext
+only". The folder mode has:
+
+- a "Sync is OFF" banner, folder suggestions from `CloudFolders`, Browse or a typed path (UNC works), and validation
+  codes (`FOLDER_*`);
+- size and item caps;
+- consent text naming the folder;
+- Turn on (first device), Ask to join (shows the safety code) and join with the recovery key;
+- the one-time recovery key;
+- status with codes and counters;
+- devices with Revoke (+ Re-encrypt history), and pending joins with Approve (only after a typed 24-digit safety code)
+  and Deny;
+- what to sync, never / only apps, sensitive toggles with the hard exclusions, retention, rotate keys, a new recovery
+  key and Leave.
+
+**Preview limits:**
+
+- The engine uses a separate preview clip store (`account-sync\preview-clips.db`), **not** the real clip history.
+- It syncs only on "Sync now"; there is no background timer.
+- The page was compiled but not launched in this work. Only its logic (`FolderSyncSetup`) is unit-tested.
+
+### Migration and rollback
+
+Migration: nothing to migrate.
+
+- The folder relay adds new files only: the `ClipFox Account Sync` folder, plus the local `account-sync` directory and
+  four new keys in `app-settings.json`.
+- The `.dmsync` format, the `ClipFox Sync` folder, `SyncValidator`, `SyncEngine.Merge` and `.clipfox` files are
+  unchanged. The existing Sync / SyncCompat tests are untouched and green.
+- No database schema change beyond CF-I1's additive columns.
+
+Rollback to 2.0.x: install it.
+
+- 2.0.x ignores `ClipFox Account Sync/`, the local `account-sync` directory and the new `app-settings.json` keys
+  (extension data is kept).
+- Optional clean-up: on each device, delete `%LOCALAPPDATA%\ClipFox\account-sync`, then delete the
+  `ClipFox Account Sync` folder from the shared folder. Deleting only the shared folder while devices are still on
+  makes them stop at `PossibleTampering` or start empty.
+
+### Tests (folder relay)
+
+`FolderRelayTests.cs` (in-process; every device has its own SQLite store, key store, transport and clock, and they share
+only the folder):
+
+- FR-1 create / join / approve; wrong code; deny; pending TTL and the cap of 3.
+- FR-2 revoke + rotate.
+- FR-3 forged entries; valid fork leads to tamper.
+- FR-4 replayed roster.
+- FR-5 tampered / truncated / wrong-key items, wraps and roster; future epoch.
+- FR-6 offline device during rotation.
+- FR-7 hostile files and names, containers.
+- FR-8 item cap, TTL with grace, byte quota, per-device file cap and delete requests.
+- FR-9 ±3 days of clock skew.
+- FR-10 crash between temp and rename.
+- FR-11 restart and rollback.
+- FR-12 no plaintext and only allowed file kinds.
+- FR-13 sensitive / no-cloud clips never written, plus a no-network source grep over Core AccountSync, App
+  AccountSync*, the Settings page and the peer.
+- FR-14 coexistence with `.dmsync` in the same parent.
+- Selective sync, manual share, Off with zero writes, and the key store refusing the shared folder.
+
+`FolderRelayProcessTests.cs` runs FR-1…FR-11, FR-13 and FR-14 (FR-9 twice). Every device step is a **separate OS
+process** of `ClipFox.SyncPeer`, with timeouts and asserted stdout JSON / exit codes. FR-10 kills a writer between temp
+and rename. FR-12 is the leak / layout scan at the end of every process test. The tests check that each step ran in
+its own process (pid + start time).
+
+Test folders are created only under `D:\tmp\clipfox-i2-tests\<guid>` (or `CLIPFOX_I2_TEST_ROOT`), never under
+`Path.GetTempPath()`, and are deleted afterwards.
 
 ## Production blockers (owner decisions; documented, not worked around)
 

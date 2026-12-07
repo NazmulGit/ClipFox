@@ -14,6 +14,18 @@ All notable changes to ClipFox are recorded here. The format follows
 - Settings › Sync › "Account sync (preview)" demo, hidden unless `"AccountSyncPreview": true` is set in
   `app-settings.json`; labelled "Demo mode: no server, nothing leaves this PC".
 - Tests for design cases T-C1…T-C4, T-A1…T-A6, T-R1…T-R3, T-S1…T-S3, T-M1…T-M3, T-Q1, T-H1, T-L1, T-P1, T-U1.
+- Account sync **folder relay** (Windows only): a real transport between Windows PCs through a folder the user
+  picks (Google Drive, OneDrive, Dropbox, iCloud Drive, Box or a LAN/NAS share). Only ciphertext files go into
+  `ClipFox Account Sync`, in per-device append-only directories with immutable roster files. Writes are atomic,
+  reads are capped, and the engine stops at "possible tampering" on a forked roster. No server, no sign-in, no
+  network code. Keys are DPAPI-protected and engine state lives in `%LOCALAPPDATA%\ClipFox\account-sync`, never in
+  the shared folder. macOS is not implemented; phones are not built (Paste/Share only). See `docs/kb/account-sync.md`.
+- Settings › Sync › "Account sync (preview)": a carrier selector ("Demo (in-memory, nothing leaves this PC)" or "My
+  own folder … – ciphertext only"), folder picker with detected cloud folders, consent naming the folder, "Sync is
+  OFF" banner, device approval by typed safety code, Deny / Revoke, caps, retention and sensitive exclusions. It is
+  still behind the preview flag, and the folder mode uses a separate preview clip store.
+- Tests: 28 in-process folder-relay tests, 14 two-process tests (each device step is a separate process of the
+  test-only `ClipFox.SyncPeer`) and 11 settings-logic tests; leak / layout scan of the folder after each test.
 
 ### Changed (Windows)
 - The history database gets three additive columns (`NoCloud`, `SyncState`, `SyncItemId`); `user_version` stays 2,
