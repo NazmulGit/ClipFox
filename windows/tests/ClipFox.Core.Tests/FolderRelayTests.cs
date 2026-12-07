@@ -790,6 +790,8 @@ public sealed class FolderRelayTests(ITestOutputHelper output) : IDisposable
                 .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)))
             .ToList();
         Assert.Contains(files, f => f.EndsWith("FolderRelayTransport.cs", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.EndsWith("AccountSyncFolderMode.cs", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.EndsWith("SettingsWindow.AccountSync.cs", StringComparison.Ordinal));
         string[] forbidden = ["HttpClient", "System.Net", "Socket", "TcpClient", "UdpClient", "WebSocket", "Dns.", "WebRequest", "NetworkStream", "HttpListener", "System.Web"];
         var hits = new List<string>();
         foreach (var f in files)
