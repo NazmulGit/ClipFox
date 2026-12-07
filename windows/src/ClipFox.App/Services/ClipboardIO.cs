@@ -80,63 +80,9 @@ internal static class ClipFormats
     }
 }
 
-internal enum ImageKind { Png, Jpeg, Dib }
-
-/// <summary>One image representation read from the clipboard (raw bytes; decoded later, after the clipboard is closed).</summary>
-internal sealed record ImageCandidate(string Source, ImageKind Kind, byte[] Data);
-
-/// <summary>What was read from the clipboard (raw, before conversion). Built while the clipboard is open.</summary>
-internal sealed class ClipboardSnapshot
-{
-    public HashSet<uint> Formats { get; } = new();
-    /// <summary>Formats in the order the clipboard listed them (for diagnostics).</summary>
-    public List<uint> FormatOrder { get; } = new();
-    public string? Text;
-    public byte[]? Rtf;
-    public byte[]? HtmlCf;          // raw "HTML Format" bytes (UTF-8, CF_HTML header)
-    /// <summary>Image representations in decoder-chain order (PNG, CF_DIBV5, CF_DIB, JPEG, CF_BITMAP).</summary>
-    public List<ImageCandidate> Images { get; } = new();
-    public List<string>? Files;
-    public IntPtr Owner;
-    public string? IgnoreReason;    // set when the content must not be recorded
-    public bool HasMarker;
-    /// <summary>"CanIncludeInClipboardHistory" = 0 was present (recorded by default, like other clipboard managers; see UiSettings).</summary>
-    public bool NoHistory;
-    public long TotalBytes;
-    public bool SkippedOversize;
-    /// <summary>GetClipboardSequenceNumber while the clipboard was open: the exact change this snapshot shows.</summary>
-    public uint Sequence;
-    /// <summary>How many times the whole read was repeated because delayed-rendered data wasn't ready.</summary>
-    public int ReadAttempts = 1;
-
-    public bool ImageListed => FormatOrder.Any(ClipFormats.IsImageFormat);
-
-    /// <summary>
-    /// Why the read looks unfinished (the source app still rendering delayed formats), or null when it is complete:
-    /// formats are listed but every content read came back empty, or images are listed but none could be read.
-    /// </summary>
-    public string? IncompleteReason(bool readRich)
-    {
-        if (SkippedOversize || IgnoreReason is not null) return null;
-        bool contentListed = FormatOrder.Any(f => f is Native.CF_UNICODETEXT or Native.CF_HDROP || ClipFormats.IsImageFormat(f)
-            || (readRich && (f == ClipFormats.Rtf || f == ClipFormats.Html)));
-        if (!contentListed) return null;
-        bool anyContent = Text is not null || Rtf is not null || HtmlCf is not null || Files is not null || Images.Count > 0;
-        if (!anyContent) return "formats are listed but every read returned nothing (delayed rendering not ready)";
-        if (ImageListed && Images.Count == 0) return "image formats are listed but no image data was returned yet";
-        return null;
-    }
-}
-
 /// <summary>How <see cref="ClipboardIO.Read(IntPtr, ReadOptions)"/> behaves.</summary>
-internal sealed class ReadOptions
+internal sealed class ReadOptions : ClipboardReadOptions
 {
-    public long MaxTotalBytes;
-    public bool ReadRich = true;
-    /// <summary>The monitor never copies ignored content into memory; explicit user actions (text-only paste) may.</summary>
-    public bool StopAtIgnoreMarkers = true;
-    /// <summary>Also treat "CanIncludeInClipboardHistory" = 0 as a skip marker (stricter than other clipboard managers; off by default).</summary>
-    public bool SkipNoHistory;
     /// <summary>
     /// Monitor mode: wait up to <see cref="OpenBudgetMs"/> for another app (a second clipboard manager) to close the
     /// clipboard, and repeat the read up to 4 times (150/300/600/1200 ms) while delayed-rendered data isn't ready.
@@ -144,8 +90,6 @@ internal sealed class ReadOptions
     /// </summary>
     public bool Patient;
     public int OpenBudgetMs = 3000;
-    /// <summary>Receives retry / decoder notes for diagnostics (format names and timings only, never contents).</summary>
-    public Action<string>? Note;
 }
 
 /// <summary>Content to put on the clipboard.</summary>
@@ -166,9 +110,9 @@ internal sealed class ClipboardPayload
 /// <summary>Raw Win32 clipboard access with retries (other apps often hold the clipboard for a few ms).</summary>
 internal static class ClipboardIO
 {
-    public const int MaxFormatBytes = 64 * 1024 * 1024;
+    public const int MaxFormatBytes = ClipboardSnapshotReader.MaxFormatBytes;
     /// <summary>Images get a larger per-format cap: a multi-monitor screenshot as a 32-bpp DIB easily exceeds 64 MiB.</summary>
-    public const int MaxImageFormatBytes = 256 * 1024 * 1024;
+    public const int MaxImageFormatBytes = ClipboardSnapshotReader.MaxImageFormatBytes;
 
     /// <summary>Retry delays of a whole read whose delayed-rendered data wasn't ready (ms).</summary>
     public static readonly int[] ContentRetryDelaysMs = [150, 300, 600, 1200];
@@ -289,96 +233,42 @@ internal static class ClipboardIO
         return snap;
     }
 
-    /// <summary>One read of an open clipboard.</summary>
-    private static ClipboardSnapshot ReadOpen(ReadOptions o)
+    /// <summary>One read of an open clipboard (the logic lives in ClipFox.Core.ClipboardSnapshotReader).</summary>
+    private static ClipboardSnapshot ReadOpen(ReadOptions o) => ClipboardSnapshotReader.ReadOpen(Win32Source.Instance, o);
+
+    /// <summary>The open Win32 clipboard as an <see cref="IClipboardSource"/>. Valid only between OpenClipboard and CloseClipboard.</summary>
+    private sealed class Win32Source : IClipboardSource
     {
-        var snap = new ClipboardSnapshot { Sequence = Native.GetClipboardSequenceNumber() };
-        snap.Owner = Native.GetClipboardOwner();
-        uint f = 0;
-        int guard = 0;
-        while ((f = Native.EnumClipboardFormats(f)) != 0 && guard++ < 4096)
-            if (snap.Formats.Add(f)) snap.FormatOrder.Add(f);
+        public static readonly Win32Source Instance = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, uint> Registered = new();
 
-        snap.NoHistory = snap.Formats.Contains(ClipFormats.CanIncludeInHistory) && ReadDword(ClipFormats.CanIncludeInHistory) == 0;
-        snap.HasMarker = snap.Formats.Contains(ClipFormats.Marker);
-        if (snap.HasMarker) snap.IgnoreReason = "own write";
-        else if (snap.Formats.Contains(ClipFormats.ExcludeFromMonitor)) snap.IgnoreReason = "ExcludeClipboardContentFromMonitorProcessing";
-        else if (snap.Formats.Contains(ClipFormats.ViewerIgnore)) snap.IgnoreReason = "Clipboard Viewer Ignore";
-        else if (o.SkipNoHistory && snap.NoHistory) snap.IgnoreReason = "CanIncludeInClipboardHistory=0 (strict setting)";
-        if (snap.IgnoreReason is not null && o.StopAtIgnoreMarkers) return snap;
+        public uint Sequence => Native.GetClipboardSequenceNumber();
+        public IntPtr Owner => Native.GetClipboardOwner();
 
-        long cap = o.MaxTotalBytes > 0 ? Math.Min(o.MaxTotalBytes, MaxFormatBytes) : MaxFormatBytes;
-        long imageCap = o.MaxTotalBytes > 0 ? Math.Min(o.MaxTotalBytes, MaxImageFormatBytes) : MaxImageFormatBytes;
-
-        if (snap.Formats.Contains(Native.CF_HDROP)) snap.Files = ReadFileDrop();
-        if (snap.Formats.Contains(Native.CF_UNICODETEXT))
+        public IEnumerable<uint> EnumFormats()
         {
-            var b = ReadBytes(Native.CF_UNICODETEXT, cap, snap, retry: true);
-            if (b is not null) snap.Text = DecodeUtf16(b);
+            uint f = 0;
+            while ((f = Native.EnumClipboardFormats(f)) != 0) yield return f;
         }
-        if (o.ReadRich && snap.Formats.Contains(ClipFormats.Rtf)) snap.Rtf = TrimNulls(ReadBytes(ClipFormats.Rtf, cap, snap));
-        if (o.ReadRich && snap.Formats.Contains(ClipFormats.Html)) snap.HtmlCf = TrimNulls(ReadBytes(ClipFormats.Html, cap, snap));
-        if (snap.ImageListed) ReadImages(snap, imageCap, o.Note);
-        return snap;
-    }
 
-    /// <summary>
-    /// Reads image representations in decoder-chain order — "PNG" / "image/png", CF_DIBV5, CF_DIB, "JFIF" / "image/jpeg",
-    /// CF_BITMAP (+ CF_PALETTE) — and stops at the first one that will certainly decode (a complete PNG, a DIB the managed
-    /// decoder accepts, a JPEG). Others are kept as fallbacks. Each read is a plain copy; decoding happens after close.
-    /// </summary>
-    private static void ReadImages(ClipboardSnapshot snap, long cap, Action<string>? note)
-    {
-        bool certain = false;
+        public uint RegisterFormat(string name) => Registered.GetOrAdd(name, n => Native.RegisterClipboardFormat(n));
 
-        foreach (var (fmt, name) in new[] { (ClipFormats.Png, "PNG"), (ClipFormats.PngMime, "image/png") })
+        public byte[]? ReadBytes(uint format, long cap, bool retry, out bool oversize)
         {
-            if (certain || !snap.Formats.Contains(fmt)) continue;
-            var b = ReadBytes(fmt, cap, snap, retry: true);
-            if (b is null) { note?.Invoke($"{name}: listed but no data"); continue; }
-            if (ImageSniff.TrimPng(b) is { } png) { snap.Images.Add(new(name, ImageKind.Png, png)); certain = true; }
-            else
-            {
-                note?.Invoke($"{name}: {b.Length} bytes that are not a complete PNG; trying the other formats");
-                snap.Images.Add(new(name, ImageKind.Png, b));
-            }
+            var b = ClipboardIO.ReadBytes(format, cap, null, retry, out oversize);
+            return b;
         }
-        foreach (var (fmt, name) in new[] { (Native.CF_DIBV5, "CF_DIBV5"), (Native.CF_DIB, "CF_DIB") })
-        {
-            if (certain || !snap.Formats.Contains(fmt)) continue;
-            var b = ReadBytes(fmt, cap, snap, retry: true);
-            if (b is null) { note?.Invoke($"{name}: listed but no data"); continue; }
-            var info = DibCodec.Probe(b);
-            snap.Images.Add(new(name, ImageKind.Dib, b));
-            if (info is { ManagedDecodable: true }) certain = true;
-            else note?.Invoke($"{name}: {(info is null ? $"{b.Length} bytes with an unreadable header" : info.Summary)}; " +
-                              "the system decoders will try it");
-        }
-        foreach (var (fmt, name) in new[] { (ClipFormats.Jfif, "JFIF"), (ClipFormats.JpegMime, "image/jpeg") })
-        {
-            if (certain || !snap.Formats.Contains(fmt)) continue;
-            var b = ReadBytes(fmt, cap, snap, retry: true);
-            if (b is null) { note?.Invoke($"{name}: listed but no data"); continue; }
-            snap.Images.Add(new(name, ImageKind.Jpeg, b));
-            if (ImageSniff.IsJpeg(b)) certain = true;
-        }
-        // Windows synthesizes CF_BITMAP from CF_DIB (and vice versa), so this also covers DIBs our decoders reject.
-        if (!certain && snap.Formats.Contains(Native.CF_BITMAP))
+
+        public ImageCandidate? ReadBitmap(long cap, ClipboardSnapshot snap, Action<string>? note)
         {
             var dib = ReadBitmapAsDib(cap, snap, note);
-            if (dib is not null) snap.Images.Add(new("CF_BITMAP", ImageKind.Dib, dib));
-            else if (ReadBitmapWithGdiPlus(note) is { } png) snap.Images.Add(new("CF_BITMAP (GDI+)", ImageKind.Png, png));
+            if (dib is not null) return new("CF_BITMAP", ImageKind.Dib, dib);
+            return ReadBitmapWithGdiPlus(note) is { } png ? new("CF_BITMAP (GDI+)", ImageKind.Png, png) : null;
         }
     }
 
     /// <summary>True when the clipboard currently carries ClipFox's own marker (used by the self-test).</summary>
     public static bool HasMarker() => Native.IsClipboardFormatAvailable(ClipFormats.Marker);
-
-    private static uint? ReadDword(uint format)
-    {
-        var b = ReadBytes(format, 64, null);
-        return b is { Length: >= 4 } ? BitConverter.ToUInt32(b, 0) : null;
-    }
 
     /// <summary>GetClipboardData; a delayed-rendered format can come back null while its owner is still rendering, so
     /// <paramref name="retry"/> tries once more after 100 ms (the patient read repeats the whole read on top of this).</summary>
@@ -393,8 +283,12 @@ internal static class ClipboardIO
         return h;
     }
 
-    private static byte[]? ReadBytes(uint format, long cap, ClipboardSnapshot? snap, bool retry = false)
+    private static byte[]? ReadBytes(uint format, long cap, ClipboardSnapshot? snap, bool retry = false) =>
+        ReadBytes(format, cap, snap, retry, out _);
+
+    private static byte[]? ReadBytes(uint format, long cap, ClipboardSnapshot? snap, bool retry, out bool oversize)
     {
+        oversize = false;
         if (!ClipFormats.IsHGlobalFormat(format)) return null;
         var h = GetData(format, retry);
         if (h == IntPtr.Zero) return null;
@@ -402,6 +296,7 @@ internal static class ClipboardIO
         if (size <= 0) return null;
         if (size > cap)
         {
+            oversize = true;
             if (snap is not null) snap.SkippedOversize = true;
             return null;
         }
@@ -571,46 +466,10 @@ internal static class ClipboardIO
         }
     }
 
-    private static List<string>? ReadFileDrop()
-    {
-        var b = ReadBytes(Native.CF_HDROP, 4 * 1024 * 1024, null);
-        return b is null ? null : ParseDropFiles(b);
-    }
+    /// <summary>Parses a DROPFILES block (see ClipFox.Core.DropFiles).</summary>
+    public static List<string>? ParseDropFiles(byte[] b) => DropFiles.Parse(b);
 
-    /// <summary>Parses a DROPFILES block (offset + wide/ANSI double-null-terminated list). Defensive against bad offsets.</summary>
-    public static List<string>? ParseDropFiles(byte[] b)
-    {
-        if (b.Length < 20) return null;
-        uint offset = BitConverter.ToUInt32(b, 0);
-        bool wide = BitConverter.ToInt32(b, 16) != 0;
-        if (offset < 20 || offset >= b.Length) return null;
-        string all = wide
-            ? Encoding.Unicode.GetString(b, (int)offset, (b.Length - (int)offset) & ~1)
-            : Encoding.Default.GetString(b, (int)offset, b.Length - (int)offset);
-        var list = new List<string>();
-        foreach (var part in all.Split('\0'))
-        {
-            if (part.Length == 0) break;
-            list.Add(part);
-            if (list.Count >= 10_000) break;
-        }
-        return list.Count > 0 ? list : null;
-    }
-
-    public static string DecodeUtf16(byte[] b)
-    {
-        var s = Encoding.Unicode.GetString(b, 0, b.Length & ~1);
-        int nul = s.IndexOf('\0');
-        return nul >= 0 ? s[..nul] : s;
-    }
-
-    private static byte[]? TrimNulls(byte[]? b)
-    {
-        if (b is null) return null;
-        int n = b.Length;
-        while (n > 0 && b[n - 1] == 0) n--;
-        return n == b.Length ? b : b[..n];
-    }
+    public static string DecodeUtf16(byte[] b) => ClipboardSnapshotReader.DecodeUtf16(b);
 
     // ------------------------------------------------------------------ writing
 
@@ -690,19 +549,8 @@ internal static class ClipboardIO
         return r;
     }
 
-    /// <summary>DROPFILES header (20 bytes, fWide = 1) + UTF-16 paths, each NUL-terminated, list double-NUL-terminated.</summary>
-    public static byte[] BuildDropFiles(IReadOnlyList<string> files)
-    {
-        var sb = new StringBuilder();
-        foreach (var f in files) sb.Append(f).Append('\0');
-        sb.Append('\0');
-        var names = Encoding.Unicode.GetBytes(sb.ToString());
-        var b = new byte[20 + names.Length];
-        BitConverter.GetBytes(20u).CopyTo(b, 0);   // pFiles
-        BitConverter.GetBytes(1).CopyTo(b, 16);    // fWide
-        Buffer.BlockCopy(names, 0, b, 20, names.Length);
-        return b;
-    }
+    /// <summary>DROPFILES header (20 bytes, fWide = 1) + UTF-16 paths (see ClipFox.Core.DropFiles).</summary>
+    public static byte[] BuildDropFiles(IReadOnlyList<string> files) => DropFiles.Build(files);
 
     // ------------------------------------------------------------------ backup/restore (self-test only)
 

@@ -404,9 +404,8 @@ internal sealed class ClipboardMonitor : IDisposable
 
         if (snap.Files is { Count: > 0 })
         {
-            var urls = snap.Files.Select(f => { try { return new Uri(f).AbsoluteUri; } catch { return null; } })
-                .Where(u => u is not null).ToList();
-            if (urls.Count > 0) b.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(string.Join("\n", urls))));
+            var urls = FileUrls.Join(snap.Files);
+            if (urls.Length > 0) b.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(urls)));
         }
 
         b.Description = Describe(b.Text, snap.Files, imageSize, descChars);

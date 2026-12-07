@@ -196,15 +196,7 @@ internal sealed class PasteService : IPasteService
         return d;
     }
 
-    public static List<string> FileUrlsToPaths(string joined)
-    {
-        var list = new List<string>();
-        foreach (var line in joined.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (Uri.TryCreate(line, UriKind.Absolute, out var u) && u.IsFile) list.Add(u.LocalPath);
-        }
-        return list;
-    }
+    public static List<string> FileUrlsToPaths(string joined) => FileUrls.Split(joined);
 
     private static string? PlainOf(ClipData d)
     {
