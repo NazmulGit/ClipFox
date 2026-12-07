@@ -123,6 +123,12 @@ public sealed class AddOptions
     public bool AllowDuplicates, AllowBackToBackDuplicates, MakeTopSticky, MakeLastSticky, ReplaceTopSticky;
 }
 
+/// Account-sync state of a clip (Main.SyncState, additive column).
+public enum ClipSyncState { Local = 0, Sent = 1, Received = 2, Excluded = 3 }
+
+/// Account-sync metadata of a clip: NoCloud = captured with CanUploadToCloudClipboard = 0 (never leaves this device).
+public sealed record ClipSyncMeta(bool NoCloud, ClipSyncState State, string? ItemId);
+
 /// Thrown by vault operations on ClipStore.
 public sealed class ClipStoreException : Exception
 {

@@ -102,6 +102,9 @@ internal sealed class ClipboardSnapshot
     public bool HasMarker;
     /// <summary>"CanIncludeInClipboardHistory" = 0 was present (recorded by default, like other clipboard managers; see UiSettings).</summary>
     public bool NoHistory;
+    /// <summary>"CanUploadToCloudClipboard" = 0 was present: recorded as usual, and the clip is stored with NoCloud = 1 so
+    /// account sync (preview) never uploads it. Folder sync is unchanged.</summary>
+    public bool NoCloud;
     public long TotalBytes;
     public bool SkippedOversize;
     /// <summary>GetClipboardSequenceNumber while the clipboard was open: the exact change this snapshot shows.</summary>
@@ -236,7 +239,7 @@ internal static class ClipboardIO
     /// copied into our memory. Returns null when the clipboard couldn't be opened.
     /// Skipped, as other clipboard managers do: ClipFox's own writes, ExcludeClipboardContentFromMonitorProcessing (set by KeePass,
     /// Bitwarden, 1Password, …) and Clipboard Viewer Ignore. "CanIncludeInClipboardHistory" = 0 is skipped only with
-    /// <see cref="ReadOptions.SkipNoHistory"/>; "CanUploadToCloudClipboard" = 0 only opts out of cloud sync.
+    /// <see cref="ReadOptions.SkipNoHistory"/>; "CanUploadToCloudClipboard" = 0 only opts out of cloud sync (kept as NoCloud on the stored clip).
     /// In patient mode a read whose delayed-rendered data isn't ready yet is repeated (150/300/600/1200 ms); when the
     /// clipboard changed meanwhile, the newer content is what gets read.
     /// </summary>
@@ -300,6 +303,7 @@ internal static class ClipboardIO
             if (snap.Formats.Add(f)) snap.FormatOrder.Add(f);
 
         snap.NoHistory = snap.Formats.Contains(ClipFormats.CanIncludeInHistory) && ReadDword(ClipFormats.CanIncludeInHistory) == 0;
+        snap.NoCloud = snap.Formats.Contains(ClipFormats.CanUploadToCloud) && ReadDword(ClipFormats.CanUploadToCloud) == 0;
         snap.HasMarker = snap.Formats.Contains(ClipFormats.Marker);
         if (snap.HasMarker) snap.IgnoreReason = "own write";
         else if (snap.Formats.Contains(ClipFormats.ExcludeFromMonitor)) snap.IgnoreReason = "ExcludeClipboardContentFromMonitorProcessing";

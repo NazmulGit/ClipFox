@@ -18,7 +18,8 @@ namespace ClipFox.Core;
 
 public sealed class ClipStore : IDisposable
 {
-    /// Schema version stored in PRAGMA user_version (same as macOS).
+    /// Schema version stored in PRAGMA user_version (same as macOS). The additive account-sync columns (NoCloud,
+    /// SyncState, SyncItemId) do not change it; see Migrate().
     public const long SchemaVersion = 2;
     /// What a locked clip's description reads as (and what `Main.mText` holds for it).
     public const string LockedPlaceholder = "Locked note";
@@ -205,6 +206,18 @@ public sealed class ClipStore : IDisposable
                 if (!HasColumn(true, "lockedText")) _db.Exec("ALTER TABLE Main ADD COLUMN lockedText BLOB");
                 if (!HasColumn(false, "encrypted")) _db.Exec("ALTER TABLE Data ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0");
                 _db.Exec("PRAGMA user_version = 2");
+            });
+        }
+        // Account sync (preview) columns: additive only, idempotent, checked on every open. PRAGMA user_version stays 2
+        // on purpose: older builds (2.0.0–2.0.2) select explicit columns (MainColumns), ignore these and see the same
+        // schema version, so rolling back to a 2.0.x build needs no downgrade step (docs/kb/account-sync.md, "Rollback").
+        if (!HasColumn(true, "NoCloud") || !HasColumn(true, "SyncState") || !HasColumn(true, "SyncItemId"))
+        {
+            _db.Transaction(() =>
+            {
+                if (!HasColumn(true, "NoCloud")) _db.Exec("ALTER TABLE Main ADD COLUMN NoCloud INTEGER NOT NULL DEFAULT 0");
+                if (!HasColumn(true, "SyncState")) _db.Exec("ALTER TABLE Main ADD COLUMN SyncState INTEGER NOT NULL DEFAULT 0");
+                if (!HasColumn(true, "SyncItemId")) _db.Exec("ALTER TABLE Main ADD COLUMN SyncItemId TEXT NULL");
             });
         }
         // Future migrations: if (version < 3) { … PRAGMA user_version = 3 }.
@@ -1094,6 +1107,41 @@ public sealed class ClipStore : IDisposable
         Locked(CheckpointQuietly);
         return n;
     }
+
+    // MARK: - account sync metadata (additive columns; see Migrate)
+
+    /// Marks a clip "never leaves this device" (captured with CanUploadToCloudClipboard = 0). Metadata only: does not
+    /// raise Changed and does not change folder sync, which keeps its 2.0.x behaviour.
+    public void SetNoCloud(long id, bool noCloud) => Locked(() => { _db.Run("UPDATE Main SET NoCloud = ? WHERE lID = ?", noCloud, id); });
+
+    /// Account-sync state of a clip, or null when the row doesn't exist.
+    public ClipSyncMeta? SyncMeta(long id) => Locked(() =>
+    {
+        using var r = _db.Query("SELECT NoCloud, SyncState, SyncItemId FROM Main WHERE lID = ?", id);
+        if (!r.Read()) return (ClipSyncMeta?)null;
+        return new ClipSyncMeta(SqliteDb.Long(r, 0) != 0, (ClipSyncState)Math.Clamp(SqliteDb.Long(r, 1), 0, 3),
+            r.IsDBNull(2) ? null : SqliteDb.Text(r, 2));
+    });
+
+    /// Records the account-sync state (and the item id for sent / received clips). Metadata only: no Changed event.
+    public void SetSyncState(long id, ClipSyncState state, string? itemId) =>
+        Locked(() => { _db.Run("UPDATE Main SET SyncState = ?, SyncItemId = ? WHERE lID = ?", (long)state, itemId, id); });
+
+    /// Local clip carrying an account-sync item id (sent or received), or null.
+    public long? ClipIdForSyncItem(string itemId) => Locked(() =>
+        _db.ScalarLong("SELECT lID FROM Main WHERE SyncItemId = ? AND bIsGroup = 0 ORDER BY lID LIMIT 1", itemId));
+
+    /// Ids of non-group clips with id > afterId, oldest first (account-sync outbound scan).
+    public IReadOnlyList<long> ClipIdsAfter(long afterId, int limit = 0) => Locked(() =>
+    {
+        var list = new List<long>();
+        using var r = _db.Query("SELECT lID FROM Main WHERE bIsGroup = 0 AND lID > ? ORDER BY lID LIMIT ?", afterId, limit > 0 ? limit : -1L);
+        while (r.Read()) list.Add(SqliteDb.Long(r, 0));
+        return (IReadOnlyList<long>)list;
+    });
+
+    /// Highest clip row id (0 when empty).
+    public long MaxClipId() => Locked(() => _db.ScalarLong("SELECT MAX(lID) FROM Main") ?? 0);
 
     // MARK: - test hooks
 
