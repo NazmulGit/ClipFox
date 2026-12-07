@@ -57,12 +57,14 @@ public static class P256
         };
     }
 
-    /// Imports a peer ECDH public key; throws AccountSyncCryptoException for points not on the curve.
+    /// Imports a peer ECDH public key; throws AccountSyncCryptoException for points not on the curve. (Windows CNG reports an
+    /// invalid point as PlatformNotSupportedException wrapping CryptographicException; found by the T-C4 fuzz test.)
     public static ECDiffieHellman ImportEcdh(ReadOnlySpan<byte> pub)
     {
         var k = ECDiffieHellman.Create();
         try { k.ImportParameters(ParsePublic(pub)); return k; }
-        catch (CryptographicException) { k.Dispose(); throw new AccountSyncCryptoException("BAD_PUBLIC_KEY"); }
+        catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException or AccountSyncCryptoException)
+        { k.Dispose(); throw new AccountSyncCryptoException("BAD_PUBLIC_KEY"); }
     }
 
     public static bool Verify(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature)
@@ -74,7 +76,7 @@ public static class P256
             k.ImportParameters(ParsePublic(publicKey));
             return k.VerifyData(data, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         }
-        catch (Exception e) when (e is CryptographicException or AccountSyncCryptoException) { return false; }
+        catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException or AccountSyncCryptoException) { return false; }
     }
 
     public static byte[] Sign(ECDsa key, ReadOnlySpan<byte> data) =>

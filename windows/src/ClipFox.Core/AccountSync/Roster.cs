@@ -39,12 +39,18 @@ public sealed class RosterEntry
     /// Recovery signing / encryption public keys (genesis, recovery-rotate).
     [JsonPropertyName("rkSign")] public byte[]? RkSignPub { get; set; }
     [JsonPropertyName("rkEnc")] public byte[]? RkEncPub { get; set; }
+    /// Revoke only: the item ids (16-byte big-endian GUIDs, concatenated, sorted) of the revoked device's items that the
+    /// revoker had already accepted. Those stay valid history; anything else signed by the revoked key is rejected.
+    [JsonPropertyName("kept")] public byte[]? KeptItems { get; set; }
     [JsonPropertyName("createdAt")] public long CreatedAtMs { get; set; }
+
+    public const int MaxKeptItems = 5000;
 }
 
 public sealed record SignedRosterEntry(byte[] Body, byte[] Sig, byte[]? CoSig = null)
 {
-    public const int MaxBodyBytes = 16 * 1024;
+    /// 5000 kept item ids (80 KB, ~107 KB as base64) plus the other fields fit.
+    public const int MaxBodyBytes = 128 * 1024;
     internal static readonly byte[] SigLabel = "ClipFox roster v1\n"u8.ToArray();
     internal static readonly byte[] CoSigLabel = "ClipFox roster recovery co-sign v1\n"u8.ToArray();
     public static readonly string GenesisPrevHash = new('0', 64);
@@ -82,6 +88,8 @@ public sealed class RosterDevice
     public long AddedAtMs;
     public long? RevokedSeq;
     public bool ViaRecoveryKey;
+    /// After revocation: the items that stay valid (from the revoke entry).
+    public HashSet<Guid> KeptItems = [];
     public bool IsActive => RevokedSeq is null;
 }
 
@@ -174,7 +182,11 @@ public static class RosterVerifier
             {
                 RequireActiveSigner(st, e, signed, se.Sig);
                 if (e.DeviceId is null || !st.IsActive(e.DeviceId)) throw new RosterException("REVOKE_UNKNOWN");
-                st.Devices[e.DeviceId].RevokedSeq = e.Seq;
+                var kept = e.KeptItems ?? [];
+                if (kept.Length % 16 != 0 || kept.Length / 16 > RosterEntry.MaxKeptItems) throw new RosterException("REVOKE_KEPT_BAD");
+                var dev = st.Devices[e.DeviceId];
+                dev.RevokedSeq = e.Seq;
+                for (var i = 0; i < kept.Length; i += 16) dev.KeptItems.Add(new Guid(kept.AsSpan(i, 16), bigEndian: true));
                 break;
             }
             case RosterTypes.Rotate:
