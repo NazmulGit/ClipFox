@@ -65,6 +65,11 @@ public sealed class UiSettings
     public string SyncDeviceId { get; set; } = "";
     public bool SyncIncludeImages { get; set; } = true;
     public bool SyncIncludeRichFormats { get; set; } = true;
+    /// <summary>
+    /// Shows the "Account sync (preview)" demo in Settings › Sync. Default false; only set by hand in app-settings.json.
+    /// The demo runs on an in-memory simulated relay (no server, nothing leaves this PC).
+    /// </summary>
+    public bool AccountSyncPreview { get; set; }
 
     // sticky notes
     public bool RestoreDesktopNotes { get; set; } = true;

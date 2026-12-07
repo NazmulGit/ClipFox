@@ -755,7 +755,7 @@ public class AccountSyncDataPathTests : AccountSyncTestBase
         var fresh = hub.AddDevice("alice-new");
         await fresh.Engine.JoinWithRecoveryKeyAsync(Synth.Alice, rk, AccountSyncMode.Automatic);
         await fresh.Engine.SyncAsync();
-        Assert.True(Texts(fresh).Any(t => t.Contains(Synth.Text(901), StringComparison.Ordinal)));
+        Assert.Contains(Texts(fresh), t => t.Contains(Synth.Text(901), StringComparison.Ordinal));
         var mallory = hub.AddDevice("mallory-pc");
         var tk = await mallory.Engine.TurnOnAsNewDeviceAsync(Synth.Alice, AccountSyncMode.Automatic);
         await Assert.ThrowsAsync<AccountSyncException>(() => win.Engine.ApproveWithSafetyCodeAsync(mallory.DeviceId, "0000 0000 0000 0000 0000 0000"));

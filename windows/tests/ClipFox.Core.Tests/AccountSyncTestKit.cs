@@ -34,20 +34,19 @@ internal static class Synth
     }
 }
 
-/// Decorator over the in-memory relay that misbehaves on request (design §13.2): drop, duplicate, reorder, delay, tamper
-/// (bit flip), replay, withhold roster entries, fork roster per device, stale cursor. Switchable per test and per device.
+/// Decorator over the in-memory relay that misbehaves on request (design §13.2): drop, duplicate, reorder, tamper (bit flip),
+/// replay, withhold roster entries, fork / roll back the roster per device, stale cursor. Switchable per test and per device.
+/// (Delay is modelled by DropWhen followed by clearing it.)
 internal sealed class ChaosRelay(FakeIdentityProvider identity, ISyncClock clock, InProcessPushChannel push) : InMemoryRelay(identity, clock, push)
 {
     public Func<string?, bool> AppliesTo = _ => true;              // device id filter
     public bool Duplicate, Reorder, StaleCursor;
     public Func<StoredItem, bool>? DropWhen;
-    public int DelayRounds;                                         // hide items for N GetItems calls after they appear
     public Func<byte[], byte[]>? TamperEnvelope;
     public readonly List<StoredItem> ReplayQueue = [];
     public readonly Dictionary<string, long> WithholdRosterFrom = new(StringComparer.Ordinal);   // device -> first hidden seq
     public readonly Dictionary<string, List<SignedRosterEntry>> ForkRoster = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<SignedRosterEntry>> RollbackRoster = new(StringComparer.Ordinal);
-    private readonly Dictionary<Guid, int> _seenCount = new();
 
     public override async Task<IReadOnlyList<SignedRosterEntry>> GetRosterAsync(AccountSession s, long afterSeq, CancellationToken ct = default)
     {
@@ -66,15 +65,13 @@ internal sealed class ChaosRelay(FakeIdentityProvider identity, ISyncClock clock
         if (!AppliesTo(dev)) return await base.GetItemsAsync(s, cursor, ct);
         var page = await base.GetItemsAsync(s, StaleCursor ? null : cursor, ct);
         IEnumerable<StoredItem> items = page.Items;
-        if (DelayRounds > 0)
-            items = items.Where(i => { var n = _seenCount[i.ItemId] = _seenCount.GetValueOrDefault(i.ItemId) + 1; return n > DelayRounds; }).ToList();
         if (DropWhen is { } drop) items = items.Where(i => !drop(i));
         if (TamperEnvelope is { } t) items = items.Select(i => i with { Envelope = t((byte[])i.Envelope.Clone()) });
         var list = items.ToList();
         if (Duplicate) list = list.SelectMany(i => new[] { i, i }).ToList();
         if (ReplayQueue.Count > 0) list.AddRange(ReplayQueue);
         if (Reorder) list.Reverse();
-        return page with { Items = list, Cursor = DelayRounds > 0 && list.Count < page.Items.Count ? (cursor ?? "0") : page.Cursor };
+        return page with { Items = list };
     }
 }
 

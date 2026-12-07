@@ -14,7 +14,7 @@ using Microsoft.Win32;
 namespace ClipFox.App.UI;
 
 /// <summary>Settings (Windows 11 style: navigation list + cards). Every change applies and saves immediately.</summary>
-internal sealed class SettingsWindow : Window
+internal sealed partial class SettingsWindow : Window
 {
     private static SettingsWindow? _instance;
     private static readonly string[] Tabs = { "General", "Quick Paste", "Hotkeys", "Screenshots", "Security", "Sync", "Appearance", "Advanced", "Diagnostics", "About" };
@@ -446,6 +446,7 @@ internal sealed class SettingsWindow : Window
         Note(p, "• Locked notes are never synced.\n• Syncing only adds clips; nothing is overwritten or removed on another computer.\n" +
                 "• Hotkeys, sticky-note colours and window positions stay on each computer.\n" +
                 "• Anyone with your passphrase and access to the folder can read the synced clips.");
+        if (U.AccountSyncPreview) BuildAccountSyncPreview(p);
     }
 
     private void BuildAppearance()
