@@ -73,6 +73,7 @@ public sealed class AccountSyncEngine
     private readonly ISyncTransport _relay;
     private readonly IIdentityProvider _identity;
     private readonly ISyncClock _clock;
+    private readonly IAccountSyncStateStore? _stateStore;
     private readonly SyncEngine _merge;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _lock = new();
@@ -96,9 +97,12 @@ public sealed class AccountSyncEngine
     private byte[]? _pendingSrk;
     private byte[]? _qrSecret;
 
+    /// `stateStore` (optional, CF-I2): persists the roster head, cursor and processed ids so a restarted process resumes
+    /// (ResumeAsync) without re-importing and without accepting a rolled-back roster. Null = in-memory state only (as before).
     public AccountSyncEngine(ClipStore store, AccountSyncSettings settings, IDeviceKeyStore keys, ISyncTransport relay, IIdentityProvider identity,
-        ISyncClock clock, AccountSyncDeviceOptions device)
+        ISyncClock clock, AccountSyncDeviceOptions device, IAccountSyncStateStore? stateStore = null)
     {
+        _stateStore = stateStore;
         Store = store;
         Settings = settings;
         Device = device;
@@ -109,6 +113,11 @@ public sealed class AccountSyncEngine
         // the existing folder-sync merge (content-hash index, 90-day tombstones, SyncValidator.Sanitize), in memory only
         _merge = new SyncEngine(store, new SyncOptions { DeviceId = device.DeviceId, DeviceName = device.Name, StateDirectory = null });
     }
+
+    /// Capabilities of the transport (null for transports that don't describe themselves, e.g. the in-memory relay).
+    public ITransportInfo? TransportInfo => _relay as ITransportInfo;
+    /// Counters of files the transport skipped (codes only; empty for the in-memory relay).
+    public IReadOnlyDictionary<string, int> TransportCounters => TransportInfo?.Counters ?? new Dictionary<string, int>();
 
     private Guid MyGuid => Guid.ParseExact(Device.DeviceId, "D");
     private DateTimeOffset Now => _clock.UtcNow;
@@ -133,7 +142,11 @@ public sealed class AccountSyncEngine
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try { return await body().ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        finally
+        {
+            Persist();
+            _gate.Release();
+        }
     }
 
     private Task Locked(Func<Task> body) => Locked(async () => { await body().ConfigureAwait(false); return 0; });
@@ -326,12 +339,72 @@ public sealed class AccountSyncEngine
         Activate();
     });
 
+    // MARK: persistence (CF-I2, only when a state store was given)
+
+    private void Persist()
+    {
+        if (_stateStore is null || _session is null || Status == AccountSyncStatus.Off) return;
+        try
+        {
+            AccountSyncPersistedState st;
+            lock (_lock)
+            {
+                st = new AccountSyncPersistedState
+                {
+                    AccountId = _session.AccountId, DeviceId = DeviceId, Status = Status, Tamper = _tamper, PinnedGenesis = _pinnedGenesis,
+                    HeadSeq = _highSeq, HeadHash = _highHash, Cursor = _cursor, Watermark = _watermark == long.MaxValue ? -1 : _watermark,
+                    Processed = _processed.Take(AccountSyncPersistedState.MaxIds).ToList(),
+                    Sensitive = _sensitiveItems.Take(AccountSyncPersistedState.MaxIds).ToList(),
+                    AcceptedFrom = _acceptedFrom.ToDictionary(kv => kv.Key, kv => kv.Value.Select(g => g.ToString("D")).Take(AccountSyncPersistedState.MaxIds).ToList(), StringComparer.Ordinal),
+                };
+            }
+            _stateStore.Save(st);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { Log.Event("STATE_SAVE_FAILED"); }
+    }
+
+    /// Restart path (folder relay): restores the persisted state and verifies the roster against the persisted head. Returns
+    /// false when there is nothing to resume (no state, other device, sync off, or the setup was not finished). A roster that is
+    /// shorter than, or forked from, the persisted head sets PossibleTampering (rollback across restarts is detected).
+    public Task<bool> ResumeAsync(string accountLabel) => Locked(async () =>
+    {
+        if (_stateStore?.Load() is not { } p || p.DeviceId != DeviceId || !Settings.IsOn) return false;
+        if (p.Status is AccountSyncStatus.Off or AccountSyncStatus.AwaitingRecoveryConfirmation) return false;
+        var s = await SignInAsync(accountLabel).ConfigureAwait(false);
+        if (s.AccountId != p.AccountId) { Log.Event("RESUME_ACCOUNT_CHANGED"); return false; }
+        await _relay.RegisterDeviceAsync(s, DeviceId).ConfigureAwait(false);
+        lock (_lock)
+        {
+            _session = s;
+            _pinnedGenesis = p.PinnedGenesis;
+            _highSeq = Math.Max(0, p.HeadSeq);
+            _highHash = p.HeadHash ?? SignedRosterEntry.GenesisPrevHash;
+            _cursor = p.Cursor;
+            _watermark = p.Watermark < 0 ? long.MaxValue : p.Watermark;
+            foreach (var id in p.Processed) _processed.Add(id);
+            foreach (var id in p.Sensitive) _sensitiveItems.Add(id);
+            foreach (var (dev, ids) in p.AcceptedFrom)
+            {
+                if (!_acceptedFrom.TryGetValue(dev, out var set)) _acceptedFrom[dev] = set = [];
+                foreach (var g in ids) if (Guid.TryParseExact(g, "D", out var gid)) set.Add(gid);
+            }
+        }
+        Status = p.Status;
+        Log.Event("STATE_RESUMED", p.HeadSeq);
+        if (p.Tamper || p.Status == AccountSyncStatus.PossibleTampering) { Tamper("PERSISTED"); return true; }
+        await RefreshRosterAsync().ConfigureAwait(false);
+        return true;
+    });
+
     // MARK: roster
 
     private async Task RefreshRosterAsync()
     {
         var s = Session;
-        var entries = await _relay.GetRosterAsync(s, 0).ConfigureAwait(false);
+        IReadOnlyList<SignedRosterEntry> entries;
+        // folder relay: two valid entries at one seq (it never picks a branch for us) -> same outcome as a detected fork
+        try { entries = await _relay.GetRosterAsync(s, 0).ConfigureAwait(false); }
+        catch (RelayException e) when (e.Code == "ROSTER_FORK") { Tamper("ROSTER_FORK"); return; }
         RosterState st;
         try { st = RosterVerifier.Verify(entries, s.AccountId, _pinnedGenesis); }
         catch (RosterException e) { Tamper("ROSTER_INVALID_" + e.Code); return; }
@@ -429,7 +502,10 @@ public sealed class AccountSyncEngine
         }) ?? throw new AccountSyncException(AccountSyncMessages.JoinExpired);
         var j = req.Verify();
         if (j.AccountId != Session.AccountId) throw new AccountSyncException("JOIN_WRONG_ACCOUNT");
-        if (DateTimeOffset.FromUnixTimeMilliseconds(j.CreatedAtMs) + AccountSyncLimits.PendingJoinTtl <= Now) throw new AccountSyncException(AccountSyncMessages.JoinExpired);
+        // a transport that applies the TTL itself (from when it first saw the request) is not second-guessed with the requester's
+        // clock: the folder relay must work with clock skew between devices
+        if (TransportInfo is not { JoinExpiryByTransport: true } && DateTimeOffset.FromUnixTimeMilliseconds(j.CreatedAtMs) + AccountSyncLimits.PendingJoinTtl <= Now)
+            throw new AccountSyncException(AccountSyncMessages.JoinExpired);
         if (check(req, st.HeadHash) is { } refusal) { Log.Event("APPROVAL_REFUSED_" + refusal); throw new AccountSyncException(refusal); }
         if (st.ActiveCount >= Math.Min(Settings.MaxDevices, AccountSyncLimits.HardMaxDevices))
         {
@@ -584,6 +660,7 @@ public sealed class AccountSyncEngine
         _epochs.Clear();
         _session = null;
         _roster = null;
+        _stateStore?.Clear();
         Settings.TurnOff();
         Status = AccountSyncStatus.Off;
         Log.Event("LEFT_SYNC");
@@ -748,6 +825,15 @@ public sealed class AccountSyncEngine
                 if (mine is not null && mine != body.RosterHead) { Tamper("ROSTER_FORK"); return ItemOutcome.Dropped; }
                 if (mine is null) _peerViews.Add((body.RosterSeq, body.RosterHead));
             }
+            // "Send to my devices" -> one chosen device: other devices skip it (the target is inside the ciphertext, so the
+            // relay / folder cannot see it; every device holds the key, so this is routing, not access control)
+            if (body.TargetDeviceId is { Length: > 0 } target && !string.Equals(target, DeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                lock (_lock) _processed.Add(id);
+                Accepted(senderId, item.ItemId);
+                Log.Event("ITEM_FOR_OTHER_DEVICE");
+                return ItemOutcome.Done;
+            }
             switch (body.Kind)
             {
                 case ItemBody.KindClip:
@@ -800,6 +886,12 @@ public sealed class AccountSyncEngine
             r.Merged++;
             if (_merge.LocalIdForHash(clip.ContentHash) is { } localId) Store.SetSyncState(localId, ClipSyncState.Received, itemId);
             if (body.Sensitive) lock (_lock) _sensitiveItems.Add(itemId);
+        }
+        else if (m.AlreadyPresent > 0 && _merge.LocalIdForHash(clip.ContentHash) is { } present && Store.SyncMeta(present) is { State: ClipSyncState.Local })
+        {
+            // the same content already arrived another way (e.g. the .dmsync folder sync, or copied on both devices): mark it
+            // received so automatic sync does not echo it back as a new item (CF-I2, additive)
+            Store.SetSyncState(present, ClipSyncState.Received, itemId);
         }
         return true;
     }
