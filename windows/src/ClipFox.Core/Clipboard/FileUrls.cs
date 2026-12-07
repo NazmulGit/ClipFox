@@ -36,7 +36,7 @@ public static class FileUrls
 
     /// <summary>
     /// File URL → path, or null when it is not a file URL. Accepts the forms ClipFox and the macOS app write and the
-    /// common variants: file:///C:/x, file://localhost/C:/x, file:/C:/x, file:///C|/x, file://server/share/x.
+    /// common variants: file:///C:/x, file://localhost/C:/x, file:/C:/x, file:///C|/x, file://server/share/x, file:////server/share/x.
     /// Query and fragment are ignored. Drive and UNC results use backslashes. Long paths come back without an
     /// extended-length prefix (a URL can't carry it), as 2.0.2 returned them.
     /// </summary>
@@ -62,7 +62,9 @@ public static class FileUrls
         if (decoded is null || host is null || decoded.Contains('\0') || host.Contains('\0')) return null;
 
         string result;
-        if (host.Length > 0)
+        if (host.Length == 0 && decoded.StartsWith("//", StringComparison.Ordinal) && decoded.TrimStart('/').Length > 0)
+            result = @"\\" + decoded.TrimStart('/').Replace('/', '\\');   // file:////server/share (UNC, four or more slashes)
+        else if (host.Length > 0)
             result = @"\\" + host + decoded.Replace('/', '\\');
         else if (decoded.Length >= 3 && decoded[0] == '/' && IsDriveLetter(decoded[1]) && decoded[2] is ':' or '|')
         {

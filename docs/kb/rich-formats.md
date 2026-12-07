@@ -140,7 +140,7 @@ clipboard.
 |---|---|---|
 | `CF_UNICODETEXT` (Windows synthesizes it from `CF_TEXT` / `CF_OEMTEXT` + `CF_LOCALE`) | `public.utf8-plain-text`, cut at the first NUL | `CF_UNICODETEXT` (Windows derives `CF_TEXT`, `CF_OEMTEXT`, `CF_LOCALE`) |
 | `Rich Text Format` | `public.rtf`, trailing NULs trimmed | `Rich Text Format` |
-| `HTML Format` (CF_HTML) | `public.html`: the fragment only. Offsets are UTF-8 bytes. When the offsets disagree with the `<!--StartFragment-->` / `<!--EndFragment-->` markers (some apps write character counts), the markers win | `HTML Format`, re-wrapped with a correct header |
+| `HTML Format` (CF_HTML) | `public.html`: the fragment only. Offsets are UTF-8 bytes. Some apps write character counts, which are wrong. Offsets are treated as wrong when they point before or into the first `<!--StartFragment-->`, past the last `<!--EndFragment-->`, inside a UTF-8 sequence, or leave non-whitespace before a marker; then the outer markers are used. Otherwise the offsets win, even when the fragment itself contains marker comments | `HTML Format`, re-wrapped with a correct header |
 | `PNG` / `image/png` (also through an OLE stream) | `public.png` | `PNG` + `CF_DIBV5` + `CF_DIB` |
 | `CF_DIBV5` / `CF_DIB` / `CF_BITMAP` (+ `CF_PALETTE`) | `public.png`; undecodable DIB → raw `com.clipfox.dib` | PNG set above; raw DIB → `CF_DIB` unchanged |
 | `JFIF` / `image/jpeg` | `public.png` (raw `public.jpeg` if undecodable) | PNG set |
@@ -170,7 +170,7 @@ with all three markers.
     dropped these copies entirely.
   - Relative paths are left out, with a diagnostics note.
 - **URLs → paths** (`FileUrls.ToPath`) accepts:
-  - `file:///C:/…`, `file://localhost/C:/…`, `file:/C:/…`, `file:///C|/…` and `file://server/share/…`;
+  - `file:///C:/…`, `file://localhost/C:/…`, `file:/C:/…`, `file:///C|/…`, `file://server/share/…` and `file:////server/share/…`;
   - Mac `file:///Users/…` URLs, which come back as POSIX paths.
 
   Query and fragment are ignored. Invalid UTF-8 escapes reject that line only.

@@ -411,7 +411,7 @@ internal sealed class ClipboardMonitor : IDisposable
         }
 
         b.Description = Describe(b.Text, snap.Files, imageSize, descChars);
-        if (b.Description.Length == 0 && b.Formats.Any(f => f.Type is ClipTypes.Png or ClipTypes.Jpeg or ClipTypes.RawDib)) b.Description = "Image";
+        if (b.Description.Length == 0 && b.Formats.Any(f => f.Type is ClipTypes.Png or ClipTypes.Jpeg or ClipTypes.RawDib or ClipTypes.Gif or ClipTypes.Tiff)) b.Description = "Image";
         if (b.Description.Length == 0 && b.Formats.Count > 0) b.Description = ClipTypes.DisplayName(b.Formats[0].Type);
         return b;
     }

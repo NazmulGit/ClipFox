@@ -71,20 +71,31 @@ public static class CfHtml
             return Encoding.UTF8.GetString(d, a, b - a);
         }
         var hasHeader = header.StartsWith("Version:", StringComparison.Ordinal) || Offset("StartHTML") is not null || Offset("StartFragment") is not null;
-        var frag = Slice(Offset("StartFragment"), Offset("EndFragment"));
+        int? sf = Offset("StartFragment"), ef = Offset("EndFragment");
+        if (Slice(sf, ef) is { Length: > 0 } frag)
+        {
+            // Some producers write character counts instead of UTF-8 byte counts, or keep a stale header. Such offsets
+            // land before / inside the first <!--StartFragment-->, past the last <!--EndFragment-->, inside a UTF-8
+            // sequence, or leave markup between the offset and its marker. Then the outer markers are the boundary.
+            // Correct offsets win otherwise, also when the fragment itself contains marker comments (pasted Office
+            // markup) and when they skip whitespace next to a marker.
+            int s = sf!.Value, e = ef!.Value;
+            int smAt = IndexOfAscii(d, len, StartMarker, last: false);
+            int smEnd = smAt >= 0 ? smAt + StartMarker.Length : -1;
+            int emAt = smEnd >= 0 ? IndexOfAscii(d, len, EndMarker, last: true) : -1;
+            if (smEnd >= 0 && emAt >= smEnd)
+            {
+                bool bad = IsContinuation(d, s, len) || IsContinuation(d, e, len)
+                    || s < smEnd || !AllWhitespace(d, smEnd, s)
+                    || e > emAt || !AllWhitespace(d, e, emAt);
+                if (bad) return Encoding.UTF8.GetString(d, smEnd, emAt - smEnd);
+            }
+            return frag;
+        }
         var text = Encoding.UTF8.GetString(d);
         var sm = text.IndexOf(StartMarker, StringComparison.OrdinalIgnoreCase);
         var em = sm >= 0 ? text.IndexOf(EndMarker, sm + StartMarker.Length, StringComparison.OrdinalIgnoreCase) : -1;
-        var marked = sm >= 0 && em > sm ? text[(sm + StartMarker.Length)..em] : null;
-        if (frag is { Length: > 0 })
-        {
-            // Offsets that disagree with the fragment markers are wrong: some producers write character counts instead
-            // of UTF-8 byte counts, or keep a stale header. Then the slice cuts into a marker or a UTF-8 sequence, and
-            // the markers are the reliable boundary. Offsets that merely skip whitespace next to a marker are kept.
-            if (marked is not null && !marked.Contains(frag, StringComparison.Ordinal)) return marked;
-            return frag;
-        }
-        if (marked is not null) return marked;
+        if (sm >= 0 && em > sm) return text[(sm + StartMarker.Length)..em];
         if (Slice(Offset("StartHTML"), Offset("EndHTML")) is { Length: > 0 } whole) return whole;
         if (hasHeader)
         {
@@ -92,5 +103,29 @@ public static class CfHtml
             return lt >= 0 ? text[lt..] : "";
         }
         return text;
+    }
+
+    private static bool IsContinuation(byte[] d, int i, int len) => i < len && (d[i] & 0xC0) == 0x80;
+
+    private static bool AllWhitespace(byte[] d, int from, int to)
+    {
+        for (int i = from; i < to; i++)
+            if (d[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) return false;
+        return true;
+    }
+
+    /// Case-insensitive search for an ASCII marker in the first <paramref name="len"/> bytes (first or last match).
+    private static int IndexOfAscii(byte[] d, int len, string marker, bool last)
+    {
+        int found = -1;
+        for (int i = 0; i + marker.Length <= len; i++)
+        {
+            int k = 0;
+            while (k < marker.Length && char.ToLowerInvariant((char)d[i + k]) == char.ToLowerInvariant(marker[k])) k++;
+            if (k < marker.Length) continue;
+            if (!last) return i;
+            found = i;
+        }
+        return found;
     }
 }

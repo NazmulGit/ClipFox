@@ -244,6 +244,8 @@ public class ClipboardFormatTests
     [Theory]
     [InlineData("file:///C|/x.txt", @"C:\x.txt")]
     [InlineData("file:/C:/x.txt", @"C:\x.txt")]
+    [InlineData("file:////server/share/x%20y.txt", @"\\server\share\x y.txt")]
+    [InlineData("file://///server/share/x.txt", @"\\server\share\x.txt")]
     [InlineData("FILE:///C:/x.txt?q=1#frag", @"C:\x.txt")]
     [InlineData("file:///Users/synthetic/a%20b.txt", "/Users/synthetic/a b.txt")]
     [InlineData("file:///C:/bad%FF.txt", null)]
@@ -373,6 +375,34 @@ public class ClipboardFormatTests
     {
         const string frag = "<p>naïve café — 日本語</p>";
         Assert.Equal(frag, CfHtml.ExtractFragment(CfHtmlWithCharOffsets(frag)));
+    }
+
+    [Fact]
+    public void CfHtml_CorrectOffsets_WithNestedMarkerComments_AreKept()
+    {
+        // The copied HTML itself contains marker comments (e.g. pasted Word markup): correct offsets must win.
+        const string frag = "<p>a</p><!--StartFragment-->inner<!--EndFragment--><p>tail ü</p>";
+        Assert.Equal(frag, CfHtml.ExtractFragment(CfHtml.WrapBytes(frag)));
+    }
+
+    [Fact]
+    public void CfHtml_CharacterOffsets_WithNestedMarkers_UseTheOuterMarkers()
+    {
+        const string frag = "<p>ü</p><!--StartFragment-->inner<!--EndFragment--><p>tail ü</p>";
+        Assert.Equal(frag, CfHtml.ExtractFragment(CfHtmlWithCharOffsets(frag)));
+    }
+
+    [Fact]
+    public void CfHtml_OffsetsThatSkipWhitespaceNextToMarkers_AreKept()
+    {
+        const string tpl = "Version:0.9\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n";
+        int header = string.Format(CultureInfo.InvariantCulture, tpl, 0, 0, 0, 0).Length;
+        var pre = Encoding.UTF8.GetBytes("<html><body><!--StartFragment-->  ");
+        var body = Encoding.UTF8.GetBytes("<b>é</b>");
+        var post = Encoding.UTF8.GetBytes("\r\n<!--EndFragment--></body></html>");
+        int sf = header + pre.Length, ef = sf + body.Length, eh = ef + post.Length;
+        var doc = Encoding.ASCII.GetBytes(string.Format(CultureInfo.InvariantCulture, tpl, header, eh, sf, ef)).Concat(pre).Concat(body).Concat(post).ToArray();
+        Assert.Equal("<b>é</b>", CfHtml.ExtractFragment(doc));
     }
 
     [Fact]

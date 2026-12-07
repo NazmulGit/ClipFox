@@ -16,7 +16,7 @@ All notable changes to ClipFox are recorded here. The format follows
 - **HTML copies** from apps that write character offsets in the CF_HTML header keep their exact fragment.
 - **GIF / TIFF images**: copies offered only as GIF or TIFF (`GIF`, `image/gif`, `CF_TIFF`, `TIFF`, `image/tiff`)
   are recorded as images.
-- **Tests**: the clipboard read logic moved behind a testable interface. 57 new tests use an in-memory clipboard with
+- **Tests**: the clipboard read logic moved behind a testable interface. 62 new tests use an in-memory clipboard with
   synthetic data. No database, settings or sync change.
 
 ## [2.0.2] - 2026-11-29
