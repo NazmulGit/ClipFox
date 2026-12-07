@@ -3,6 +3,22 @@
 All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Fixed (Windows)
+- **File copies**:
+  - Copies whose paths use the extended-length form (`\\?\C:\...`, `\\?\UNC\...`) are recorded; before, the whole
+    copy was dropped.
+  - A file whose name looks percent-encoded (e.g. `%E6%97%A5.txt`) pastes back with its real name.
+  - `file://localhost/` URLs paste as local paths.
+  - ANSI file lists use the system code page.
+  - File lists larger than 4 MiB (about 20 000 files) are recorded, and lists over 10 000 files are no longer cut
+    short. A list over the maximum clip size is reported as too large.
+- **HTML copies** from apps that write character offsets in the CF_HTML header keep their exact fragment.
+- **GIF / TIFF images**: copies offered only as GIF or TIFF (`GIF`, `image/gif`, `CF_TIFF`, `TIFF`, `image/tiff`)
+  are recorded as images.
+- **Tests**: the clipboard read logic moved behind a testable interface. 57 new tests use an in-memory clipboard with
+  synthetic data. No database, settings or sync change.
+
 ## [2.0.2] - 2026-11-29
 ### Fixed (Windows)
 - Copies are never dropped when another clipboard manager is reading at the same time (wait up to 3 s, retry

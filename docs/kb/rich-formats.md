@@ -128,3 +128,72 @@ With several clips selected, one file is written per clip into a chosen folder. 
 - **Hostile input**: malformed HTML, unterminated tags, comments and entities, deep nesting and private-use
   sentinel characters are covered by tests (`HTMLToMarkdownTests`). Every tokenizer loop always advances.
 - SQL is unchanged: formats are stored through `ClipStore` with bound parameters.
+
+## Windows: clipboard formats (`windows/src/ClipFox.Core/Clipboard`, `ClipFox.App/Services/ClipboardIO.cs`)
+
+What ClipFox for Windows reads from one copy is decided in Core by `ClipboardSnapshotReader.ReadOpen`, over the
+`IClipboardSource` interface. The app implements it on the real Win32 clipboard (`ClipboardIO.Win32Source`). Tests
+implement it in memory with synthetic data (`FakeClipboard`, `ClipboardFormatTests`), so no test reads the user's
+clipboard.
+
+| Clipboard format | Stored as | Pasted back as (Original) |
+|---|---|---|
+| `CF_UNICODETEXT` (Windows synthesizes it from `CF_TEXT` / `CF_OEMTEXT` + `CF_LOCALE`) | `public.utf8-plain-text`, cut at the first NUL | `CF_UNICODETEXT` (Windows derives `CF_TEXT`, `CF_OEMTEXT`, `CF_LOCALE`) |
+| `Rich Text Format` | `public.rtf`, trailing NULs trimmed | `Rich Text Format` |
+| `HTML Format` (CF_HTML) | `public.html`: the fragment only. Offsets are UTF-8 bytes. When the offsets disagree with the `<!--StartFragment-->` / `<!--EndFragment-->` markers (some apps write character counts), the markers win | `HTML Format`, re-wrapped with a correct header |
+| `PNG` / `image/png` (also through an OLE stream) | `public.png` | `PNG` + `CF_DIBV5` + `CF_DIB` |
+| `CF_DIBV5` / `CF_DIB` / `CF_BITMAP` (+ `CF_PALETTE`) | `public.png`; undecodable DIB → raw `com.clipfox.dib` | PNG set above; raw DIB → `CF_DIB` unchanged |
+| `JFIF` / `image/jpeg` | `public.png` (raw `public.jpeg` if undecodable) | PNG set |
+| `GIF` / `image/gif` / `CF_TIFF` / `TIFF` / `image/tiff` (new; only used when no PNG/DIB/JPEG decodes) | `public.png`, first frame (raw `com.compuserve.gif` / `public.tiff` if undecodable) | PNG set |
+| `CF_HDROP` (wide or ANSI; files and folders, UNC, long and `\\?\` paths) | `public.file-url`: `\n`-joined `file://` URLs (RFC 8089) | `CF_HDROP` (wide) |
+
+Image chain order: PNG → CF_DIBV5 → CF_DIB → JPEG → GIF/TIFF → CF_BITMAP. The first one that certainly decodes
+stops the chain.
+
+### Never recorded
+These are checked before any content is read, so the data never enters ClipFox's memory:
+- ClipFox's own writes (`ClipFoxInternal`). This prevents copy loops: a paste from ClipFox is not captured again.
+- `ExcludeClipboardContentFromMonitorProcessing` (password managers).
+- `Clipboard Viewer Ignore`.
+
+`CanIncludeInClipboardHistory` = 0 is recorded by default, as other clipboard managers do. Settings › Advanced can
+skip these copies. `CanUploadToCloudClipboard` = 0 only keeps the clip out of cloud sync. Locked notes are written
+with all three markers.
+
+### File lists
+- **Paths → URLs** (`FileUrls.FromPath`):
+  - Every byte outside the RFC 3986 unreserved / sub-delims set (plus `:` `@` `/` `[` `]`) is UTF-8
+    percent-encoded with upper-case hex. `%` is always encoded, so a file named `%E6%97%A5.txt` keeps its name.
+  - Ordinary paths produce exactly the bytes 2.0.2 wrote with `System.Uri`. A test checks 2000 generated paths. So
+    duplicate detection and sync see the same data after an upgrade.
+  - `\\?\C:\…` and `\\?\UNC\server\…` are written without the prefix. A URL can't carry the prefix, and 2.0.2
+    dropped these copies entirely.
+  - Relative paths are left out, with a diagnostics note.
+- **URLs → paths** (`FileUrls.ToPath`) accepts:
+  - `file:///C:/…`, `file://localhost/C:/…`, `file:/C:/…`, `file:///C|/…` and `file://server/share/…`;
+  - Mac `file:///Users/…` URLs, which come back as POSIX paths.
+
+  Query and fragment are ignored. Invalid UTF-8 escapes reject that line only.
+- **ANSI lists** (`fWide` = 0) are decoded with the system ANSI code page (`GetACP`), with Windows-1252 as fallback.
+- **Size**: same cap as text: 64 MiB, or the user's maximum clip size. A larger list is reported as "larger than
+  the maximum clip size" and isn't stored. Every listed path is kept, up to 1 000 000 entries. There is no silent
+  truncation, so a paste gives back exactly the files that were copied.
+
+### Not captured on Windows (yet)
+- Virtual files (`FileGroupDescriptorW` + `FileContents`, e.g. attachments dragged from mail clients, items inside a
+  zip folder).
+- `Shell IDList Array`-only copies (e.g. Control Panel items).
+- Metafiles (`CF_ENHMETAFILE`).
+- Custom / private registered formats.
+
+A copy made only of these is logged in Clipboard diagnostics as "no format ClipFox records". The macOS app stores
+extra pasteboard types byte for byte. The Windows edition does not.
+
+### Rollback
+These changes add no table, column, setting or stored type. Rolling back to 2.0.2 needs no data migration:
+- Clips recorded from GIF/TIFF are ordinary `public.png`.
+- File URLs are standard `file://` URLs that 2.0.2 reads too. After a rollback, 2.0.2 again drops new `\\?\` copies
+  and again mis-stores newly copied names that look percent-encoded. Clips stored by this version stay readable, and
+  2.0.2 decodes their `%25` escapes correctly.
+- To roll back the code, revert the branch commits. The Core seam commit is a pure refactor, so the fix commit can
+  be reverted on its own.
