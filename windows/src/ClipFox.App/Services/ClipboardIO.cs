@@ -37,10 +37,6 @@ internal static class ClipFormats
     public static uint CanIncludeInHistory => _canHistory.Value;
     public static uint CanUploadToCloud => _canCloud.Value;
 
-    /// <summary>Formats that carry an image ClipFox can record.</summary>
-    public static bool IsImageFormat(uint f) =>
-        f is Native.CF_DIB or Native.CF_DIBV5 or Native.CF_BITMAP || f == Png || f == PngMime || f == Jfif || f == JpegMime;
-
     /// <summary>
     /// Formats whose handle is an HGLOBAL. GDI objects, metafiles, owner display and private / GDI-object ranges are
     /// not, and must never be GlobalLock'ed. Registered formats ("PNG", "HTML Format", "Rich Text Format", …) are ids
@@ -90,6 +86,15 @@ internal sealed class ReadOptions : ClipboardReadOptions
     /// </summary>
     public bool Patient;
     public int OpenBudgetMs = 3000;
+
+    public ReadOptions() { AnsiEncoding = SystemAnsi.Value; }
+
+    /// <summary>The system ANSI code page (GetACP), used for fWide = 0 CF_HDROP lists; null falls back to Windows-1252.</summary>
+    private static readonly Lazy<Encoding?> SystemAnsi = new(() =>
+    {
+        try { return CodePagesEncodingProvider.Instance.GetEncoding((int)Native.GetACP()) ?? Encoding.GetEncoding((int)Native.GetACP()); }
+        catch { return null; }
+    });
 }
 
 /// <summary>Content to put on the clipboard.</summary>

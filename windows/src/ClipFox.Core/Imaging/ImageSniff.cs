@@ -12,6 +12,14 @@ public static class ImageSniff
 
     public static bool IsJpeg(ReadOnlySpan<byte> data) => data.Length > 4 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
 
+    /// "GIF87a" / "GIF89a" signature.
+    public static bool IsGif(ReadOnlySpan<byte> data) =>
+        data.Length > 13 && data[..4].SequenceEqual("GIF8"u8) && data[4] is (byte)'7' or (byte)'9' && data[5] == (byte)'a';
+
+    /// Little-endian "II*\0" or big-endian "MM\0*" TIFF header.
+    public static bool IsTiff(ReadOnlySpan<byte> data) =>
+        data.Length > 8 && (data[..4].SequenceEqual("II*\0"u8) || data[..4].SequenceEqual("MM\0*"u8));
+
     /// Width/height from the IHDR chunk, or null when the header is not a plausible PNG (or exceeds the DIB caps).
     public static (int W, int H)? PngSize(ReadOnlySpan<byte> data)
     {

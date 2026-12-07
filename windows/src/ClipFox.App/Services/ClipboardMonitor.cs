@@ -405,6 +405,8 @@ internal sealed class ClipboardMonitor : IDisposable
         if (snap.Files is { Count: > 0 })
         {
             var urls = FileUrls.Join(snap.Files);
+            int converted = urls.Length == 0 ? 0 : urls.Count(c => c == '\n') + 1;
+            if (converted < snap.Files.Count) note?.Invoke($"files: {snap.Files.Count - converted} of {snap.Files.Count} paths are not absolute and were left out");
             if (urls.Length > 0) b.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(urls)));
         }
 

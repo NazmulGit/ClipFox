@@ -71,11 +71,20 @@ public static class CfHtml
             return Encoding.UTF8.GetString(d, a, b - a);
         }
         var hasHeader = header.StartsWith("Version:", StringComparison.Ordinal) || Offset("StartHTML") is not null || Offset("StartFragment") is not null;
-        if (Slice(Offset("StartFragment"), Offset("EndFragment")) is { Length: > 0 } frag) return frag;
+        var frag = Slice(Offset("StartFragment"), Offset("EndFragment"));
         var text = Encoding.UTF8.GetString(d);
         var sm = text.IndexOf(StartMarker, StringComparison.OrdinalIgnoreCase);
         var em = sm >= 0 ? text.IndexOf(EndMarker, sm + StartMarker.Length, StringComparison.OrdinalIgnoreCase) : -1;
-        if (sm >= 0 && em > sm) return text[(sm + StartMarker.Length)..em];
+        var marked = sm >= 0 && em > sm ? text[(sm + StartMarker.Length)..em] : null;
+        if (frag is { Length: > 0 })
+        {
+            // Offsets that disagree with the fragment markers are wrong: some producers write character counts instead
+            // of UTF-8 byte counts, or keep a stale header. Then the slice cuts into a marker or a UTF-8 sequence, and
+            // the markers are the reliable boundary. Offsets that merely skip whitespace next to a marker are kept.
+            if (marked is not null && !marked.Contains(frag, StringComparison.Ordinal)) return marked;
+            return frag;
+        }
+        if (marked is not null) return marked;
         if (Slice(Offset("StartHTML"), Offset("EndHTML")) is { Length: > 0 } whole) return whole;
         if (hasHeader)
         {

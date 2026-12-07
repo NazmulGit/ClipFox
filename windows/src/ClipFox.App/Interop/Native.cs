@@ -149,6 +149,8 @@ internal static class Native
 
     // ---------------------------------------------------------------- kernel32: memory / process / console
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+    /// <summary>The system ANSI code page (for fWide = 0 DROPFILES lists).</summary>
+    [DllImport("kernel32.dll")] public static extern uint GetACP();
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalLock(IntPtr hMem);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr hMem);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern UIntPtr GlobalSize(IntPtr hMem);

@@ -7,8 +7,6 @@ public static class ClipboardSnapshotReader
     public const int MaxFormatBytes = 64 * 1024 * 1024;
     /// <summary>Images get a larger per-format cap: a multi-monitor screenshot as a 32-bpp DIB easily exceeds 64 MiB.</summary>
     public const int MaxImageFormatBytes = 256 * 1024 * 1024;
-    /// <summary>Byte cap of a CF_HDROP file list.</summary>
-    public const int MaxFileDropBytes = 4 * 1024 * 1024;
 
     /// <summary>
     /// One read of an open clipboard. Ignore markers are evaluated first, so password-manager data is never copied into
@@ -45,8 +43,10 @@ public static class ClipboardSnapshotReader
 
         if (snap.Formats.Contains(ClipboardFormatIds.CF_HDROP))
         {
-            var b = src.ReadBytes(ClipboardFormatIds.CF_HDROP, MaxFileDropBytes, false, out _);
-            snap.Files = b is null ? null : DropFiles.Parse(b);
+            // Same cap as text (64 MiB, or the user's maximum clip size): a long file list is captured, and one over
+            // the limit is reported as oversize instead of being retried and then dropped as "no format".
+            var b = Read(src, ClipboardFormatIds.CF_HDROP, cap, snap, retry: true);
+            snap.Files = b is null ? null : DropFiles.Parse(b, o.AnsiEncoding);
         }
         if (snap.Formats.Contains(ClipboardFormatIds.CF_UNICODETEXT))
         {
@@ -70,6 +70,12 @@ public static class ClipboardSnapshotReader
         new(ClipboardFormatIds.CF_DIB, "CF_DIB", ImageKind.Dib),
         new(src.RegisterFormat(ClipboardFormatIds.Jfif), "JFIF", ImageKind.Jpeg),
         new(src.RegisterFormat(ClipboardFormatIds.JpegMime), "image/jpeg", ImageKind.Jpeg),
+        // Encoded files some apps offer alone (decoded to PNG by WIC / GDI+ after the clipboard is closed).
+        new(src.RegisterFormat(ClipboardFormatIds.Gif), "GIF", ImageKind.Encoded),
+        new(src.RegisterFormat(ClipboardFormatIds.GifMime), "image/gif", ImageKind.Encoded),
+        new(ClipboardFormatIds.CF_TIFF, "CF_TIFF", ImageKind.Encoded),
+        new(src.RegisterFormat(ClipboardFormatIds.Tiff), "TIFF", ImageKind.Encoded),
+        new(src.RegisterFormat(ClipboardFormatIds.TiffMime), "image/tiff", ImageKind.Encoded),
         new(ClipboardFormatIds.CF_BITMAP, "CF_BITMAP", ImageKind.Dib),
     ];
 
@@ -108,6 +114,10 @@ public static class ClipboardSnapshotReader
                 case ImageKind.Jpeg:
                     snap.Images.Add(new(name, ImageKind.Jpeg, b));
                     if (ImageSniff.IsJpeg(b)) certain = true;
+                    break;
+                case ImageKind.Encoded:
+                    snap.Images.Add(new(name, ImageKind.Encoded, b));
+                    if (ImageSniff.IsGif(b) || ImageSniff.IsTiff(b)) certain = true;
                     break;
             }
         }

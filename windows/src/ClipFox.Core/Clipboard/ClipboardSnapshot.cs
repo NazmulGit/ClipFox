@@ -9,12 +9,14 @@ public static class ClipboardFormatIds
         CF_PALETTE = 9, CF_UNICODETEXT = 13, CF_ENHMETAFILE = 14, CF_HDROP = 15, CF_LOCALE = 16, CF_DIBV5 = 17;
 
     public const string Rtf = "Rich Text Format", Html = "HTML Format", Png = "PNG", PngMime = "image/png",
-        Jfif = "JFIF", JpegMime = "image/jpeg", InternalMarker = "ClipFoxInternal",
+        Jfif = "JFIF", JpegMime = "image/jpeg", Gif = "GIF", GifMime = "image/gif", Tiff = "TIFF", TiffMime = "image/tiff",
+        InternalMarker = "ClipFoxInternal",
         ExcludeFromMonitor = "ExcludeClipboardContentFromMonitorProcessing", ViewerIgnore = "Clipboard Viewer Ignore",
         CanIncludeInHistory = "CanIncludeInClipboardHistory", CanUploadToCloud = "CanUploadToCloudClipboard";
 }
 
-public enum ImageKind { Png, Jpeg, Dib }
+/// <summary>Png / Jpeg / Dib as named; Encoded = another image file format (GIF, TIFF) the system decoders read.</summary>
+public enum ImageKind { Png, Jpeg, Dib, Encoded }
 
 /// <summary>One image representation read from the clipboard (raw bytes; decoded later, after the clipboard is closed).</summary>
 public sealed record ImageCandidate(string Source, ImageKind Kind, byte[] Data);
@@ -52,6 +54,8 @@ public class ClipboardReadOptions
     public bool StopAtIgnoreMarkers = true;
     /// <summary>Also treat "CanIncludeInClipboardHistory" = 0 as a skip marker (stricter than other clipboard managers; off by default).</summary>
     public bool SkipNoHistory;
+    /// <summary>System ANSI code page, for fWide = 0 CF_HDROP lists (null = Windows-1252).</summary>
+    public System.Text.Encoding? AnsiEncoding;
     /// <summary>Receives retry / decoder notes for diagnostics (format names and timings only, never contents).</summary>
     public Action<string>? Note;
 }
@@ -65,7 +69,7 @@ public sealed class ClipboardSnapshot
     public string? Text;
     public byte[]? Rtf;
     public byte[]? HtmlCf;          // raw "HTML Format" bytes (UTF-8, CF_HTML header)
-    /// <summary>Image representations in decoder-chain order (PNG, CF_DIBV5, CF_DIB, JPEG, CF_BITMAP).</summary>
+    /// <summary>Image representations in decoder-chain order (PNG, CF_DIBV5, CF_DIB, JPEG, GIF / TIFF, CF_BITMAP).</summary>
     public List<ImageCandidate> Images { get; } = new();
     public List<string>? Files;
     public IntPtr Owner;
