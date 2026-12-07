@@ -1,6 +1,7 @@
 // Seams of the account-sync engine (design SYNC_ARCHITECTURE.md §13.1). Production would implement ISyncTransport with an
 // HTTPS client and IIdentityProvider with a real sign-in provider: both are BLOCKED (B1, B2) and do not exist in this repo.
-// The only implementations here are the in-process test/demo adapters in AccountSync/InMemory (no sockets, no network types).
+// Implementations here: the in-process test/demo adapters in AccountSync/InMemory, and the folder relay in
+// AccountSync/FolderRelay (a folder the user's own sync app already syncs is the carrier). Neither has any network code.
 namespace ClipFox.Core.AccountSync;
 
 public interface ISyncClock { DateTimeOffset UtcNow { get; } }
@@ -71,6 +72,21 @@ public interface ISyncTransport
     Task DeleteItemAsync(AccountSession s, Guid itemId, CancellationToken ct = default);
     Task PutRecoveryAsync(AccountSession s, RecoveryRecord r, CancellationToken ct = default);
     Task<RecoveryRecord?> GetRecoveryAsync(AccountSession s, CancellationToken ct = default);
+}
+
+/// Optional capabilities of a transport (CF-I2, additive). A transport that does not implement it behaves like the in-memory
+/// relay: server-side sessions, server-side quotas, the engine checks the join-request age itself.
+public interface ITransportInfo
+{
+    /// False for the folder relay: there is no server that can drop a revoked device's session or mailbox.
+    bool SupportsServerSessions { get; }
+    /// False for the folder relay: quotas are enforced by each client on write, prune and read, not by a server.
+    bool EnforcesQuotasServerSide { get; }
+    /// True when the transport applies the 15-minute pending-join TTL itself (with its own clock, from when it first saw the
+    /// request), so the engine must not compare the requester's clock with its own (clock-skew tolerance).
+    bool JoinExpiryByTransport { get; }
+    /// Named counters (codes only) for files the transport skipped: forged roster entries, corrupt / oversized / foreign files.
+    IReadOnlyDictionary<string, int> Counters { get; }
 }
 
 /// Opaque "poke" (design §7 T12): carries the account id only, never content.
