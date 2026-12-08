@@ -248,15 +248,19 @@ internal static class ClipboardIO
         }
     }
 
-    /// <summary>Caps of "Copy file contents": the user's maximum clip size applies to each file too.</summary>
+    /// <summary>
+    /// Caps of "Copy file contents": at most half of the user's maximum clip size, so the added text / image never
+    /// pushes a file copy that fits on its own over the limit (the size check keeps text and drops only extras).
+    /// </summary>
     public static FileContentsOptions FileContentsOptions(long maxClipBytes)
     {
         var o = new FileContentsOptions { IsLocal = LocalFileReader.IsLocalDrive };
         if (maxClipBytes > 0)
         {
-            o.MaxTextBytes = Math.Min(o.MaxTextBytes, maxClipBytes);
-            o.MaxImageBytes = Math.Min(o.MaxImageBytes, maxClipBytes);
-            o.MaxTotalBytes = Math.Min(o.MaxTotalBytes, maxClipBytes);
+            long half = Math.Max(1, maxClipBytes / 2);
+            o.MaxTextBytes = Math.Min(o.MaxTextBytes, half);
+            o.MaxImageBytes = Math.Min(o.MaxImageBytes, half);
+            o.MaxTotalBytes = Math.Min(o.MaxTotalBytes, half);
         }
         return o;
     }
