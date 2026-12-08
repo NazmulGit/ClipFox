@@ -85,7 +85,7 @@ enum PasteContent {
 }
 
 /// Marks a pasteboard write as secret so clipboard managers / history tools skip it (nspasteboard.org).
-let concealedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+let concealedPasteboardType = NSPasteboard.PasteboardType(PasteboardPolicy.concealedType)
 
 @MainActor
 final class PasteService: PasteServicing {
@@ -287,7 +287,11 @@ final class PasteService: PasteServicing {
         targetApp = frontmostOtherApp()
         let pb = NSPasteboard.general
         let saved = Self.snapshot(pb)
-        let written = writeToPasteboard([ClipFormat(type: ClipUTI.plainText, data: Data(s.utf8))])
+        // A password manager's copy (concealed / transient marker) must stay unrecordable for other clipboard
+        // managers after ClipFox rewrites it as plain text.
+        let marked = PasteboardPolicy.shouldSkip(types: (pb.types ?? []).map(\.rawValue),
+                                                 itemTypes: saved.map { item in item.map { $0.type.rawValue } })
+        let written = writeToPasteboard([ClipFormat(type: ClipUTI.plainText, data: Data(s.utf8))], concealed: marked)
         settings.recordPaste()
         sendPasteToTarget()
         // Upstream TextOnlyRestoreDelay: put the original (rich) clipboard back unless something else changed it.
