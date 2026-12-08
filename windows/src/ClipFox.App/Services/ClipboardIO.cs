@@ -225,7 +225,55 @@ internal static class ClipboardIO
                 }
             }
         }
+        // Metafile-only copy: render the EMF to pixels (GDI) after the clipboard is closed; Core decided the size.
+        if (snap is not null && snap.EnhMetafile is not null && snap.IgnoreReason is null)
+            MetafileCapture.AddRendering(snap, RenderEnhMetafile, o.Note);
         return snap;
+    }
+
+    /// <summary>
+    /// EMF → top-down 32-bpp BI_RGB DIB of <paramref name="w"/> × <paramref name="h"/> (white background, opaque):
+    /// SetEnhMetaFileBits, CreateDIBSection, PlayEnhMetaFile. Runs on the reader's STA thread with the clipboard closed.
+    /// </summary>
+    internal static byte[]? RenderEnhMetafile(byte[] emf, int w, int h)
+    {
+        if (w <= 0 || h <= 0 || (long)w * h > Emf.MaxRenderPixels) return null;
+        var hemf = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
+        if (hemf == IntPtr.Zero) return null;
+        IntPtr screen = IntPtr.Zero, dc = IntPtr.Zero, section = IntPtr.Zero, old = IntPtr.Zero;
+        try
+        {
+            screen = Native.GetDC(IntPtr.Zero);
+            if (screen == IntPtr.Zero) return null;
+            dc = Native.CreateCompatibleDC(screen);
+            if (dc == IntPtr.Zero) return null;
+            var bmi = new byte[40];
+            WriteInfoHeader(bmi, w, h);
+            section = Native.CreateDIBSection(dc, bmi, Native.DIB_RGB_COLORS, out var bits, IntPtr.Zero, 0);
+            if (section == IntPtr.Zero || bits == IntPtr.Zero) return null;
+            old = Native.SelectObject(dc, section);
+            int stride = w * 4;
+            var white = new byte[stride];
+            Array.Fill(white, (byte)0xFF);
+            for (int y = 0; y < h; y++) Marshal.Copy(white, 0, bits + y * stride, stride);
+            var rect = new Native.RECT { Left = 0, Top = 0, Right = w, Bottom = h };
+            if (!Native.PlayEnhMetaFile(dc, hemf, ref rect)) return null;
+            Native.GdiFlush();
+            var dib = new byte[40 + (long)stride * h];
+            WriteInfoHeader(dib, w, h);
+            Marshal.Copy(bits, dib, 40, stride * h);
+            for (int i = 40 + 3; i < dib.Length; i += 4) dib[i] = 0xFF;   // GDI leaves alpha undefined: opaque
+            return dib;
+        }
+        catch { return null; }
+        finally
+        {
+            if (old != IntPtr.Zero) Native.SelectObject(dc, old);
+            if (section != IntPtr.Zero) Native.DeleteObject(section);
+            if (dc != IntPtr.Zero) Native.DeleteDC(dc);
+            if (screen != IntPtr.Zero) Native.ReleaseDC(IntPtr.Zero, screen);
+            Native.DeleteEnhMetaFile(hemf);
+        }
     }
 
     /// <summary>One read of an open clipboard (the logic lives in ClipFox.Core.ClipboardSnapshotReader).</summary>
@@ -259,6 +307,34 @@ internal static class ClipboardIO
             var dib = ReadBitmapAsDib(cap, snap, note);
             if (dib is not null) return new("CF_BITMAP", ImageKind.Dib, dib);
             return ReadBitmapWithGdiPlus(note) is { } png ? new("CF_BITMAP (GDI+)", ImageKind.Png, png) : null;
+        }
+
+        /// <summary>CF_ENHMETAFILE (also synthesized by Windows from CF_METAFILEPICT) → EMF bits. The handle belongs to
+        /// the clipboard: copied with GetEnhMetaFileBits, never deleted here.</summary>
+        public byte[]? ReadEnhMetafile(long cap, out bool oversize)
+        {
+            oversize = false;
+            var h = GetData(Native.CF_ENHMETAFILE, retry: true);
+            if (h == IntPtr.Zero) return null;
+            uint size = Native.GetEnhMetaFileBits(h, 0, null);
+            if (size == 0) return null;
+            if (size > cap) { oversize = true; return null; }
+            var b = new byte[size];
+            return Native.GetEnhMetaFileBits(h, size, b) == size ? b : null;
+        }
+
+        /// <summary>SHGetPathFromIDListEx on a copy of the absolute ITEMIDLIST (validated by Core: bounded, cb-terminated).</summary>
+        public string? ResolveIdList(byte[] absolutePidl)
+        {
+            var p = Marshal.AllocCoTaskMem(absolutePidl.Length);
+            try
+            {
+                Marshal.Copy(absolutePidl, 0, p, absolutePidl.Length);
+                var sb = new StringBuilder(32768);
+                return Native.SHGetPathFromIDListEx(p, sb, (uint)sb.Capacity, 0) && sb.Length > 0 ? sb.ToString() : null;
+            }
+            catch { return null; }
+            finally { Marshal.FreeCoTaskMem(p); }
         }
 
         public string? FormatName(uint format)

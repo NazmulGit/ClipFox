@@ -236,7 +236,8 @@ internal sealed class ClipboardMonitor : IDisposable
                     CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
                 }
                 else CaptureDiagnostics.Record(trigger, formatNames,
-                    snap.ImageListed ? "skipped: image formats are listed but no image data could be read" : "skipped: no format ClipFox records",
+                    snap.ShellIdListSkip is { } shellSkip ? $"skipped: {shellSkip}"
+                    : snap.ImageListed ? "skipped: image formats are listed but no image data could be read" : "skipped: no format ClipFox records",
                     Snapshot(notes));
                 return;
             }

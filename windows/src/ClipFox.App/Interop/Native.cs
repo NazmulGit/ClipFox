@@ -257,6 +257,7 @@ internal static class Native
     [DllImport("gdi32.dll")] public static extern bool PlayEnhMetaFile(IntPtr hdc, IntPtr hmf, ref RECT lprect);
     /// <summary>pbmi: a BITMAPINFOHEADER (40 bytes); ppvBits receives the pixel pointer (owned by the section).</summary>
     [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr hdc, byte[] pbmi, uint usage, out IntPtr ppvBits, IntPtr hSection, uint offset);
+    [DllImport("gdi32.dll")] public static extern bool GdiFlush();
 
     // ---------------------------------------------------------------- Shell: "Shell IDList Array" items → paths
     /// <summary>pidl: an absolute ITEMIDLIST in unmanaged memory; pszPath: MAX_PATH (or longer with SHGetPathFromIDListEx) buffer.</summary>
