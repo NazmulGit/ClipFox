@@ -58,8 +58,9 @@ public static class FileUrls
         }
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) host = "";
         var decoded = Unescape(rest);
-        host = Unescape(host);
-        if (decoded is null || host is null || decoded.Contains('\0') || host.Contains('\0')) return null;
+        var unescapedHost = Unescape(host);
+        if (decoded is null || unescapedHost is null || decoded.Contains('\0') || unescapedHost.Contains('\0')) return null;
+        host = unescapedHost;
 
         string result;
         if (host.Length == 0 && decoded.StartsWith("//", StringComparison.Ordinal) && decoded.TrimStart('/').Length > 0)
