@@ -260,3 +260,60 @@ back to 2.0.2 needs no data migration:
   2.0.2 decodes their `%25` escapes correctly.
 - To roll back the code, revert the branch commits. The Core seam commit is a pure refactor, so the fix commit can
   be reverted on its own.
+
+## Windows: importing another clipboard manager's history (D02, `windows/src/ClipFox.Core/Import`)
+
+Settings › General › "Import from Ditto…" imports the SQLite history database of Ditto (GPL-3.0, like ClipFox). The
+importer uses only facts about that file: table and column names (`Main`, `Data`, `lParentID`, `strClipBoardFormat`,
+`ooData`, …), the clipboard format NAMES stored per row (`CF_*` for standard formats, otherwise the registered name)
+and the fact that each blob holds the raw clipboard bytes of that format. Blob layouts come from Microsoft's
+documentation (BITMAPINFOHEADER / BITMAPV5HEADER, DROPFILES) and are parsed by ClipFox's own code (`DibCodec`,
+`DropFiles`, `FileUrls`). No Ditto code, SQL, strings or assets are used. The older Access file `DittoDB.mdb` can't
+be imported and is refused with a message.
+
+| Stored format name | Imported as | Notes |
+|---|---|---|
+| `CF_UNICODETEXT`, else `CF_TEXT` | `public.utf8-plain-text` | unchanged since 2.0 |
+| `Rich Text Format` | `public.rtf` | unchanged |
+| `HTML Format` | `public.html` (fragment) | unchanged |
+| `PNG` | `public.png` as stored | unchanged; other images of the row are not used |
+| `CF_DIBV5`, else `CF_DIB` | `public.png` (`DibCodec`) | new. Header size checked first: wider/taller than 30 000 px or more than 50 M pixels = `image-too-large`; malformed or truncated = `undecodable-image`; BI_PNG unwrapped (the embedded PNG's own IHDR size is checked too); BI_JPEG kept as `public.jpeg`. Raw DIB bytes are never stored |
+| `image/png`; `JFIF` / `image/jpeg`; `GIF` / `image/gif`; `CF_TIFF` / `TIFF` / `image/tiff` | `public.png`; `public.jpeg`; `com.compuserve.gif`; `public.tiff` as stored | new; only with the right file signature (for `image/png` also an IHDR size within the same limits), and only when no image above was used (chain PNG → DIBV5 → DIB → JPEG → GIF → TIFF) |
+| `CF_HDROP` | `public.file-url` (`\n`-joined `file://` URLs) | new. **Path list only**: the listed files are never opened, checked or copied. ANSI lists are read as Windows-1252 (the source PC's code page is unknown). Lists stored larger than 8 MiB are skipped unread (`blob-too-large`). Refused (`malformed-file-list`): bad DROPFILES offsets, empty lists, lists that reach 1 000 000 entries, paths longer than 32 767 characters or with control characters, lists without an absolute path. A clip without a description gets one from its first 512 file names |
+| Registered app formats and `CF_SYLK`, `CF_DIF`, `CF_PENDATA`, `CF_RIFF`, `CF_WAVE` | `com.clipfox.win.<name>` byte for byte | new, **opt-in** (`ImportOptions.KeepCustomFormats`, default off: `custom-format-disabled`). Same rules as "Keep all clipboard formats": never other managers' internal formats (names starting with `Ditto`), privacy / password-manager markers, drag-and-drop state, formats ClipFox already reads, the user's excluded patterns (`excluded-format`); 16 MiB per format, 32 formats and 32 MiB per clip (`custom-cap`). **Local-only**: never synced or sent (same filter as capture) |
+| `CF_ENHMETAFILE`, `CF_METAFILEPICT`, `CF_BITMAP`, `CF_PALETTE`, `CF_OEMTEXT`, `CF_LOCALE`, `CF_DSP*`, `CF_OWNERDISPLAY`, other `CF_*` | not imported (`unsupported-format`) | GDI handles or data with no documented stored layout; text comes from the Unicode/ANSI text |
+
+**Safety.** The chosen file is opened read-only and nothing is created or changed beside it: the header is read
+first (SQLite only; `.mdb` refused); a WAL-mode database is opened with SQLite's `immutable` flag when it has no
+`-wal` / `-shm` files and refused while it has them (a plain read-only open would create them); a database locked by
+another program is refused after at most 2 seconds ("close the other clipboard manager and try again"). Only tables
+`Main` and `Data` (rowid tables with the expected columns) are read, with fixed SELECTs. Damaged, empty, non-SQLite
+and unrelated databases are refused with a fixed message that contains no clip content and no path. Each row is read
+and converted on its own; a malformed row is counted and skipped. Defaults (`ImportOptions`): 100 000 clips, 10 000
+groups, 64 MiB per format, 128 MiB per clip, 1 GiB per run, 32 format rows per clip, 50 M pixels per image. The
+import can be cancelled between rows; clips already imported stay. Stored description, quick-paste and group-name
+values larger than 1 MiB are not loaded (the description is then derived from the clip's formats, the quick-paste
+text is empty, the group name is empty); format names are read only as short TEXT and blob sizes only for BLOBs, so
+an oversized TEXT value is never read into memory. Extra format rows beyond the per-clip limit are only counted. A
+WAL-mode file is opened through a `file:` URI built from the plain path (`\?\` prefixes removed; UNC paths as
+`file:////server/share/...`); UNC paths were not tested against a real share.
+
+**Summary.** `ImportSummary` counts imported clips, created groups, duplicates and skipped clips per reason
+(`no-usable-format`, `locked-clip`, `undecodable-image`, `image-too-large`, `blob-too-large`, `malformed-file-list`,
+`unsupported-format`, `custom-format-disabled`, `excluded-format`, `custom-cap`, `too-many-formats`, `redundant`,
+`malformed`, `row-cap`, `byte-cap`, `cancelled`, `source-busy`), plus skipped formats per reason. `ToUserMessage()`
+contains only counts and reason names (no clip text, paths, file names or format names). The importer writes no log.
+
+**Provenance and duplicates.** Every imported clip has the source app `Ditto (imported)`
+(`HistoryImport.ImportedSourceApp`); the original date, last-paste date, "never delete" flag and quick-paste text are
+kept. At top level a clip that is already present is bumped, not added again (CRC, as for capture). Inside groups,
+clips with the new formats (images from DIB/image types, file lists, custom formats) are matched by CRC too, so a
+second import adds nothing. Limitation: legacy text / RTF / HTML / PNG clips inside groups are re-imported on a second
+run, as before 2.1.0.
+
+**Privacy.** Only the path the user picked is opened; there is no scan of other folders and no network access. The
+history file's content never appears in logs, errors or the summary.
+
+**Rollback.** The import only adds clips; no table, column, setting or stored type is added (custom formats use the
+existing `com.clipfox.win.*` types). To undo an import, delete the clips whose source app is `Ditto (imported)`.
+Older versions open the database unchanged.

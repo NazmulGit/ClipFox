@@ -4,6 +4,23 @@ All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added/Fixed (Windows Ditto import)
+- **Images** copied as `CF_DIB` / `CF_DIBV5` in a Ditto history are imported as PNG (before, such clips were
+  skipped). JPEG, GIF and TIFF clips are kept when their data has the right signature. Oversized or malformed image
+  headers are skipped before any decoding.
+- **File lists** (`CF_HDROP`) are imported as file references. Only the list of paths is stored; the listed files
+  are not opened or copied. Lists stored larger than 8 MiB are skipped.
+- **Custom app formats** can be imported (option, off by default). They follow the "Keep all clipboard formats" rules
+  and stay on this PC (never synced).
+- **Safer open**: the history file is opened read-only and no file is created next to it (also for WAL-mode
+  databases); locked, damaged or non-Ditto files are refused with a clear message; limits on rows, sizes and images;
+  one bad row no longer stops the import; the import can be cancelled.
+- **Summary**: imported, already present and skipped counts per reason, without clip content. Imported clips carry
+  the source app `Ditto (imported)`, so an import can be undone by deleting those clips.
+- Clips with images, file lists or custom formats are not imported twice, also inside groups. Text / RTF / HTML / PNG
+  clips inside groups are still imported again on a second run, as before.
+- Build warning CS8600 in `FileUrls.ToPath` fixed (no behaviour change).
+
 ### Fixed (Windows)
 - **File copies**:
   - Copies whose paths use the extended-length form (`\\?\C:\...`, `\\?\UNC\...`) are recorded; before, the whole
