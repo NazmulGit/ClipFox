@@ -193,7 +193,8 @@ public final class UserDefaultsAccountSyncStateStore: AccountSyncStateStore {
 }
 
 /// The account-sync folder path and this device's account-sync id (separate from the ClipFox Sync device id).
-public final class AccountSyncLocalPrefs {
+/// Holds only a UserDefaults reference (thread-safe), hence `@unchecked Sendable`.
+public final class AccountSyncLocalPrefs: @unchecked Sendable {
     public static let folderKey = "accountSyncFolderPath.v1"
     public static let deviceIdKey = "accountSyncDeviceId.v1"
     private let defaults: UserDefaults

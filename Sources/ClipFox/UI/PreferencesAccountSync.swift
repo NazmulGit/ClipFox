@@ -25,7 +25,9 @@ struct AccountSyncEngineSnapshot: Sendable {
     var imported = 0
 }
 
-final class AccountSyncEngineHolder {
+/// Confined to the view model's serial queue: the engine is used only inside `queue.async` blocks (the main actor only
+/// passes the reference along), hence `@unchecked Sendable`.
+final class AccountSyncEngineHolder: @unchecked Sendable {
     let engine: AccountSyncEngine
     let inbox: AccountSyncClipStoreInbox
     let store: ClipStore

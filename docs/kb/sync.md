@@ -164,3 +164,51 @@ and the two never share files, keys or settings. The Swift core lives in `Source
 * **Deliberately stricter than the C# reference** (allowed by the vectors README for probes): a join request with
   duplicate JSON keys or a lowercase device id is rejected; a key wrap or item body with an unknown version, a format
   without `type`/`base64`, or a null required clip string is rejected.
+
+### Using account sync on the Mac (Settings > Account Sync, preview)
+
+The macOS app has a separate **Account Sync** tab in Settings (`Sources/ClipFox/UI/PreferencesAccountSync.swift`; its
+testable logic is `Sources/ClipFoxCore/AccountSync/AccountSyncPanel.swift`). The **Sync** tab (ClipFox Sync) is unchanged.
+
+1. **Turn on.** The toggle is off by default. Switching it on opens the consent sheet (`AccountSyncConsentText`, version
+   = `AccountSyncSettings.currentConsentVersion`). "Turn On" records the version and time; "Cancel" records nothing and
+   sync stays off. Until the user has accepted AND chosen a folder, no engine, relay, key or file is created.
+2. **Choose a folder.** "Choose folder..." opens a directories-only panel. Pick a folder that your own cloud app or NAS
+   already syncs (iCloud Drive, OneDrive, Google Drive, Dropbox, a LAN share). There is no ClipFox server; ClipFox writes
+   only encrypted files under `ClipFox Account Sync/` in that folder. A hosted sign-in or relay is not part of this
+   release. The path is stored in its own UserDefaults key (`accountSyncFolderPath.v1`), like the Sync tab stores its
+   folder path.
+3. **Set up this Mac.** Either "Start account sync on this Mac (first device)": the recovery key is shown once and two of
+   its groups must be typed back; or "Join from another device...": the Mac shows a safety code and waits; or "Join with
+   recovery key". An email or cloud-account sign-in never grants access: only a trusted device (after comparing the
+   safety code) or the recovery key can add a device.
+4. **Approve or deny.** On a trusted device, "Devices" lists pending joins with the safety code computed there; type the
+   code shown on the new device and press Approve (a wrong code changes nothing), or Deny.
+5. **Share.** Manual sharing is the default: pick a recent clip and press "Share this clip now". "Share new clips
+   automatically" is off by default; when on, new clips are offered on "Sync now" and each passes the selective filters
+   (types, never/only apps, groups) and the sensitive detector. A clip that looks sensitive is never shared
+   automatically and needs a second, explicit confirmation when shared by hand. Locked clips and clips in locked groups,
+   copy buffers, file references, clips received from another device and capture markers are never shared.
+6. **Sync now.** There is no timer: a round runs when the tab opens and on "Sync now". Received clips are merged into the
+   local history. A received "delete everywhere" tombstone stops the same content from being imported again on this Mac;
+   in this preview it does not delete a local clip.
+7. **Remove a device / rotate keys / leave.** "Remove..." writes a signed revoke entry and rotates the sync key, so the
+   removed device cannot read anything shared afterwards (it keeps what it already received). "Rotate keys" rotates
+   without removing anyone. "Leave account sync on this Mac..." revokes this Mac (when other devices remain), deletes its
+   account-sync keys from the Keychain and turns account sync off; the clip history is not changed.
+
+The status line shows fixed wording plus stable codes only (for example `Active`, `POSSIBLE_TAMPERING`,
+`SENSITIVE_NEEDS_CONFIRMATION`), never clip content, device names, paths or keys. Device keys live in the login Keychain
+(service `app.clipfox.account-sync`, this device only, never synchronised); engine state is ids and hashes only
+(`accountSyncState.v1`).
+
+* **macOS 15.4+ pasteboard privacy.** Account sync shares clips that ClipFox already has in its history; it does not read
+  the pasteboard itself and does not change or bypass the macOS pasteboard privacy prompt (see
+  `docs/kb/platform-limits.md`).
+* **iOS.** Foreground only: no background sync, no background clipboard capture; content enters ClipFox only through
+  user-initiated Paste or Share. The iOS app does not build or use this code yet.
+* **What is proven.** Unit tests (Swift Testing) in the macOS CI job; the shared CF-X1 vectors in `docs/sync-vectors/`
+  (byte-exact where the README requires it); and a folder-relay tree written by the Windows test process
+  (`Tests/Fixtures/csharp-folder-relay/`), which the Swift relay reads and verifies (account file, signed roster,
+  recovery wrap, item header and signature; not decryption). The Settings view itself is only compile-checked.
+  **Not tested on a physical Mac or iPhone.** No live two-platform run has happened.
