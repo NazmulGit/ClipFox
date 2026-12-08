@@ -65,6 +65,17 @@ public sealed class UiSettings
     public string SyncDeviceId { get; set; } = "";
     public bool SyncIncludeImages { get; set; } = true;
     public bool SyncIncludeRichFormats { get; set; } = true;
+    /// <summary>
+    /// Shows the "Account sync (preview)" demo in Settings › Sync. Default false; only set by hand in app-settings.json.
+    /// The demo runs on an in-memory simulated relay (no server, nothing leaves this PC).
+    /// </summary>
+    public bool AccountSyncPreview { get; set; }
+    /// Preview carrier: "demo" (in-memory, default) | "folder" (a folder the user picks; ciphertext files only).
+    public string AccountSyncTransport { get; set; } = "demo";
+    /// The folder chosen for the folder carrier (the user's own path; ClipFox adds "ClipFox Account Sync" inside it).
+    public string AccountSyncFolder { get; set; } = "";
+    public int AccountSyncSizeCapMb { get; set; } = 250;
+    public int AccountSyncItemCap { get; set; } = 2000;
 
     // sticky notes
     public bool RestoreDesktopNotes { get; set; } = true;

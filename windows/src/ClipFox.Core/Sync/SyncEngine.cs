@@ -371,6 +371,12 @@ public sealed class SyncEngine
         finally { SaveState(); }
     }
 
+    /// Local clip id indexed for a content hash (used by account sync after a merge); null when unknown or deleted.
+    internal long? LocalIdForHash(string hash)
+    {
+        lock (_lock) return _st.Index.TryGetValue(hash, out var id) && Store.Clip(id) is not null ? id : null;
+    }
+
     // MARK: folder runs
 
     /// True when a remote device file changed (cheap: stat only).

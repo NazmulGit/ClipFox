@@ -304,6 +304,13 @@ internal sealed class ClipboardMonitor : IDisposable
             var store = AppServices.Store;
             var result = await Task.Run(() => store.AddClip(formats, desc, sourceApp, parent, options));
             if (result.Kind == AddResultKind.Rejected) { CaptureDiagnostics.Record(trigger, formatNames, "rejected by the store", Snapshot(notes)); return; }
+            if (snap.NoCloud)
+            {
+                // CanUploadToCloudClipboard = 0: keep the clip, but never let account sync upload it (metadata only).
+                try { store.SetNoCloud(result.Id, true); }
+                catch (Exception ex) { Log.Warn($"Could not store the no-cloud flag: {ex.GetType().Name}"); }
+                lock (notes) notes.Add("marked CanUploadToCloudClipboard=0: recorded; account sync will never upload it");
+            }
             if (neverAutoDelete && store.Clip(result.Id) is { DontAutoDelete: false } kept)
             {
                 kept.DontAutoDelete = true;

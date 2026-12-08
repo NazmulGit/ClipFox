@@ -166,7 +166,7 @@ internal static class ClipboardIO
     /// copied into our memory. Returns null when the clipboard couldn't be opened.
     /// Skipped, as other clipboard managers do: ClipFox's own writes, ExcludeClipboardContentFromMonitorProcessing (set by KeePass,
     /// Bitwarden, 1Password, …) and Clipboard Viewer Ignore. "CanIncludeInClipboardHistory" = 0 is skipped only with
-    /// <see cref="ReadOptions.SkipNoHistory"/>; "CanUploadToCloudClipboard" = 0 only opts out of cloud sync.
+    /// <see cref="ReadOptions.SkipNoHistory"/>; "CanUploadToCloudClipboard" = 0 only opts out of cloud sync (kept as NoCloud on the stored clip).
     /// In patient mode a read whose delayed-rendered data isn't ready yet is repeated (150/300/600/1200 ms); when the
     /// clipboard changed meanwhile, the newer content is what gets read.
     /// </summary>

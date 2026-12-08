@@ -39,9 +39,40 @@ All notable changes to ClipFox are recorded here. The format follows
   These formats stay on this PC and are never synced.
 - **Clipboard contention**: the open / retry loop moved to Core with busy counters (tested with a virtual clock).
 
+### Added (Windows, preview — not shippable; no server exists)
+- Account sync core (`ClipFox.Core.AccountSync`, opt-in, default **off**): clean-room HPKE (RFC 9180, P-256 /
+  HKDF-SHA256 / AES-256-GCM), CFIT v1 item envelope, signed hash-chained device roster with fork / rollback / withheld
+  entry detection, device approval by safety code or QR, revocation with key rotation and optional "Re-encrypt
+  history", recovery key, outbound filter with hard exclusions and a sensitive-content detector, retention limits.
+  See `docs/kb/account-sync.md`.
+- In-memory test / demo adapters (fake sign-in, in-process relay, fake clock); no network code.
+- Settings › Sync › "Account sync (preview)" demo, hidden unless `"AccountSyncPreview": true` is set in
+  `app-settings.json`; labelled "Demo mode: no server, nothing leaves this PC".
+- Tests for design cases T-C1…T-C4, T-A1…T-A6, T-R1…T-R3, T-S1…T-S3, T-M1…T-M3, T-Q1, T-H1, T-L1, T-P1, T-U1.
+- Account sync **folder relay** (Windows only): a real transport between Windows PCs through a folder the user
+  picks (Google Drive, OneDrive, Dropbox, iCloud Drive, Box or a LAN/NAS share). Only ciphertext files go into
+  `ClipFox Account Sync`, in per-device append-only directories with immutable roster files. Writes are atomic,
+  reads are capped, and the engine stops at "possible tampering" on a forked roster. No server, no sign-in, no
+  network code. Keys are DPAPI-protected and engine state lives in `%LOCALAPPDATA%\ClipFox\account-sync`, never in
+  the shared folder. macOS is not implemented; phones are not built (Paste/Share only). See `docs/kb/account-sync.md`.
+- Settings › Sync › "Account sync (preview)": a carrier selector ("Demo (in-memory, nothing leaves this PC)" or "My
+  own folder … – ciphertext only"), folder picker with detected cloud folders, consent naming the folder, "Sync is
+  OFF" banner, device approval by typed safety code, Deny / Revoke, caps, retention and sensitive exclusions. It is
+  still behind the preview flag, and the folder mode uses a separate preview clip store.
+- Tests: 28 in-process folder-relay tests, 14 two-process tests (each device step is a separate process of the
+  test-only `ClipFox.SyncPeer`) and 11 settings-logic tests; leak / layout scan of the folder after each test.
+
 ### Changed (Windows)
 - Settings › Advanced: the option that skips copies marked "don't show in clipboard history" has a clearer label and
   help text. The default (recorded) is unchanged.
+- The history database gets three additive columns (`NoCloud`, `SyncState`, `SyncItemId`); `user_version` stays 2,
+  so 2.0.x builds keep opening it. Copies marked "don't upload to cloud clipboard" (`CanUploadToCloudClipboard = 0`)
+  are still recorded and are now marked `NoCloud`, which account sync never sends. Folder sync (`.dmsync`) is unchanged.
+
+### Mobile = Paste/Share only
+- Phones do not let apps watch the clipboard. A future ClipFox for iPhone / Android adds clips with Paste or Share
+  and copies a synced clip only when it is tapped (remote / sensitive flags, local-only with expiry). No mobile app
+  exists yet.
 
 ## [2.0.2] - 2026-11-29
 ### Fixed (Windows)

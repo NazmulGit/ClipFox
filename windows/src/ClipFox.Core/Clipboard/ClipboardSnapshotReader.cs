@@ -34,6 +34,8 @@ public static class ClipboardSnapshotReader
         snap.RichListed = snap.Formats.Contains(rtf) || snap.Formats.Contains(html) || snap.Formats.Contains(rtfNoObjects) || snap.Formats.Contains(rtfTextObjects);
 
         snap.NoHistory = snap.Formats.Contains(canHistory) && ReadDword(src, canHistory) == 0;
+        uint canCloud = src.RegisterFormat(ClipboardFormatIds.CanUploadToCloud);
+        snap.NoCloud = snap.Formats.Contains(canCloud) && ReadDword(src, canCloud) == 0;
         snap.HasMarker = snap.Formats.Contains(src.RegisterFormat(ClipboardFormatIds.InternalMarker));
         if (snap.HasMarker) snap.IgnoreReason = "own write";
         else if (snap.Formats.Contains(src.RegisterFormat(ClipboardFormatIds.ExcludeFromMonitor))) snap.IgnoreReason = "ExcludeClipboardContentFromMonitorProcessing";

@@ -119,6 +119,9 @@ public sealed class ClipboardSnapshot
     public bool HasMarker;
     /// <summary>"CanIncludeInClipboardHistory" = 0 was present (recorded by default, like other clipboard managers).</summary>
     public bool NoHistory;
+    /// <summary>"CanUploadToCloudClipboard" = 0 was present: recorded as usual, and the clip is stored with NoCloud = 1 so
+    /// account sync (preview) never uploads it. Folder sync is unchanged.</summary>
+    public bool NoCloud;
     public long TotalBytes;
     public bool SkippedOversize;
     /// <summary>GetClipboardSequenceNumber while the clipboard was open: the exact change this snapshot shows.</summary>
