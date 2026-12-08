@@ -91,7 +91,11 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: appVersion)
-                    LabeledContent("License", value: "GPL-3.0")
+                    NavigationLink {
+                        LicenseView()
+                    } label: {
+                        LabeledContent("License", value: "GPL-3.0")
+                    }
                 }
             }
             .navigationTitle("Settings")

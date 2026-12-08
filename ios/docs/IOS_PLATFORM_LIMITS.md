@@ -1,7 +1,8 @@
 ## iOS (iPhone) - ClipFox for iPhone
 
-Status: **builds and unit-tests on simulator in CI; not tested on a physical iPhone.** No signing team or
-provisioning profile is configured; the CI device build is unsigned and cannot be installed as is.
+Status: **builds and unit-tests on simulator in CI; unsigned archive; not tested on a physical iPhone; not signed;
+not TestFlight/App Store.** No signing team or provisioning profile is configured; the CI device build is one
+unsigned `xcodebuild archive` and cannot be exported or installed as is.
 Account sync is **OFF** and not part of this version.
 
 This fragment is the iOS lane's deliverable (CF-IOS1). It is merged verbatim into `docs/kb/platform-limits.md`
@@ -25,5 +26,23 @@ by release integration.
 - ClipFox for iPhone does **not** record what you copy automatically. Tap **Paste** in ClipFox, or use **Share > ClipFox** in another app.
 - Shared items appear when you next open ClipFox.
 - Sync is **OFF**. There is no account and nothing is uploaded. iPhone sync is not available in this version.
-- Test level: unit tests on an iPhone simulator in GitHub Actions; the device build is compiled but unsigned. **Not tested on a physical iPhone.**
-- Not provided by this lane: App Store / TestFlight distribution, signing, notarisation of any kind (needs an Apple Developer account, which is an owner decision and spend).
+- Test level: unit tests on an iPhone simulator in GitHub Actions. **Not tested on a physical iPhone.** The Keychain
+  round-trip test is skipped when the unsigned test bundle has no Keychain access (it was skipped in CI), so the
+  real Keychain path is not tested.
+- Device build: CI makes ONE unsigned `xcodebuild archive` (Release, `generic/platform=iOS`,
+  `CODE_SIGNING_ALLOWED=NO`). CI checks the archive's `Info.plist` (`ApplicationProperties.ApplicationPath`,
+  `CFBundleIdentifier` `com.clipfox.ios`, `ArchiveVersion`), that it holds `ClipFox.app` with
+  `PlugIns/ClipFoxShare.appex` and `Frameworks/ClipFoxMobileCore.framework` (and no other framework), and that
+  there is no `_CodeSignature`, no provisioning profile and no `UIBackgroundModes`. The artifact
+  `ClipFox-iOS-unsigned` holds the archive zip, the app zip taken from that archive, LICENSE, NOTICE.md, a
+  manifest with size and SHA-256 of every file and zip entry, checksum files, and `LABEL.txt` with the
+  candidate PR head commit and the CI merge commit.
+- An unsigned archive **cannot be exported** to an `.ipa` (no `-exportArchive` is run) and **cannot be installed**
+  on an iPhone. Signing, provisioning, entitlements (app group, Keychain sharing, Data Protection class) and
+  device behaviour are therefore not verified.
+- Licence: GPL-3.0-or-later. The repository-root LICENSE is bundled unchanged in the app (CI compares its SHA-256
+  with the root file) and shown in Settings > About > License, together with `ios/NOTICE.md`. Third-party
+  components bundled: none.
+- Not provided by this lane: App Store / TestFlight distribution, signing, notarisation of any kind (needs an Apple
+  Developer account, which is an owner decision and spend). Whether the GPL-3.0 terms suit App Store / TestFlight
+  terms was **not assessed** (out of scope, owner decision).

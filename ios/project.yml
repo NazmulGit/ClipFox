@@ -3,7 +3,9 @@
 # The generated ClipFoxMobile.xcodeproj is not committed (*.xcodeproj is in the root .gitignore).
 #
 # Status: builds and unit-tests on simulator in CI; not tested on a physical iPhone.
-# No signing team is configured. CI builds with CODE_SIGNING_ALLOWED=NO.
+# No signing team is configured. CI builds with CODE_SIGNING_ALLOWED=NO and makes ONE unsigned
+# `xcodebuild archive`; only ClipFox.app is installed into the archive (extension and framework are
+# embedded in it, SKIP_INSTALL), so the archive is an iOS App Archive. It cannot be exported or installed.
 
 name: ClipFoxMobile
 
@@ -31,6 +33,12 @@ targets:
       - path: ClipFoxMobileCore/Sources
       - path: ClipFoxMobileCore/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # GPL-3.0 text: the repository-root LICENSE, referenced (not copied into ios/) and copied
+      # unchanged into the bundle at build time. CI compares its sha256 with the root LICENSE.
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: NOTICE.md
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: ClipFoxMobileCore
@@ -48,6 +56,10 @@ targets:
       - path: ClipFoxMobile/Sources
       - path: ClipFoxMobile/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: NOTICE.md
+        buildPhase: resources
     dependencies:
       - target: ClipFoxMobileCore
       - target: ClipFoxShare
@@ -57,6 +69,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios
         INFOPLIST_FILE: ClipFoxMobile/Support/Info.plist
         CODE_SIGN_ENTITLEMENTS: ClipFoxMobile/Support/ClipFoxMobile.entitlements
+        SKIP_INSTALL: NO
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
 
   ClipFoxShare:
@@ -75,6 +88,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.share
         INFOPLIST_FILE: ClipFoxShare/Support/Info.plist
         CODE_SIGN_ENTITLEMENTS: ClipFoxShare/Support/ClipFoxShare.entitlements
+        SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]
 

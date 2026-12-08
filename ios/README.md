@@ -1,7 +1,9 @@
 # ClipFox for iPhone
 
-Status: **builds and unit-tests on simulator in CI; not tested on a physical iPhone.**
-License: GPL-3.0 (same as ClipFox). Bundle identifier: `com.clipfox.ios`. Minimum iOS: 17.0.
+Status: **builds and unit-tests on simulator in CI; unsigned archive; not tested on a physical iPhone; not signed;
+not TestFlight/App Store.**
+License: GPL-3.0-or-later (same as ClipFox); see [NOTICE.md](NOTICE.md). The app bundles the repository-root
+LICENSE and shows it in Settings > About > License. Bundle identifier: `com.clipfox.ios`. Minimum iOS: 17.0.
 
 ## What it does
 
@@ -29,6 +31,8 @@ Platform limits and the official Apple references: [docs/IOS_PLATFORM_LIMITS.md]
 | `ClipFoxMobile/` | SwiftUI app (`ClipFox.app`), Info.plist, entitlements, privacy manifest |
 | `ClipFoxShare/` | Share extension (`ClipFoxShare.appex`) |
 | `ci/pick_simulator.py` | CI helper that picks an available iPhone simulator |
+| `ci/package_manifest.py` | CI helper: artifact MANIFEST.txt (size + SHA-256 of every file and zip entry), checksum files, app-from-archive check |
+| `NOTICE.md` | Licence notice and verified dependency graph (bundled in the app) |
 
 ## Build
 
@@ -41,8 +45,11 @@ xcodebuild test -project ClipFoxMobile.xcodeproj -scheme ClipFox \
   -destination 'platform=iOS Simulator,name=iPhone 15' CODE_SIGNING_ALLOWED=NO
 ```
 
-CI (`.github/workflows/ios.yml`) runs the unit tests on an available iPhone simulator, builds an **unsigned**
-Release app for `generic/platform=iOS`, checks the bundle (IDs, iOS 17 minimum, no background modes, privacy
-manifests), zips it with a SHA-256 and uploads it as an artifact. An unsigned app cannot be installed on an
-iPhone; running on a device needs a signing team and an App ID with the `group.com.clipfox.ios` app group,
-which are not configured.
+CI (`.github/workflows/ios.yml`) runs the unit tests on an available iPhone simulator, then makes ONE **unsigned**
+`xcodebuild archive` (Release, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`), checks the archive and bundle
+(archive Info.plist, IDs, iOS 17 minimum, app + Share extension + framework present, no other framework, no
+signature or provisioning profile, no background modes, privacy manifests, bundled LICENSE == root LICENSE) and
+uploads the artifact `ClipFox-iOS-unsigned`: the archive zip, the app zip taken from the archive, LICENSE,
+NOTICE.md, MANIFEST.txt, SHA-256 files and LABEL.txt (candidate head commit + CI merge commit). There is no
+`-exportArchive`. An unsigned archive cannot be exported or installed on an iPhone; running on a device needs a
+signing team and an App ID with the `group.com.clipfox.ios` app group, which are not configured.
