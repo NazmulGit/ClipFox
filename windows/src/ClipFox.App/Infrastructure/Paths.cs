@@ -21,6 +21,8 @@ internal static class Paths
     public static string BackupDir => Path.Combine(DataDir, "Backups");
     public static string LogDir => Path.Combine(LocalDir, "logs");
     public static string DragTempDir => Path.Combine(LocalDir, "drag");
+    /// <summary>Cache of virtual files (mail attachments, zip items) copied by the opt-in "Copy virtual files" setting.</summary>
+    public static string VirtualFilesDir => Path.Combine(LocalDir, "VirtualFiles");
     /// <summary>Default location of the history database that Settings › General › Import can read.</summary>
     public static string ImportDatabasePath => ClipFox.Core.LegacyNames.ImportDatabaseDefaultPath;
 

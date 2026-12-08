@@ -186,7 +186,8 @@ public sealed class SyncEngine
 
     internal static bool Includes(string type, int size, SyncOptions o)
     {
-        if (!SyncUti.IsValid(type) || FileReferenceTypes.Contains(type) || size <= 0 || size > Math.Min(o.PerFormatBytes, SyncLimits.MaxFormatBytes)) return false;
+        // Windows-only custom formats and capture metadata (ClipTypes.IsLocalOnly) never leave this PC.
+        if (!SyncUti.IsValid(type) || FileReferenceTypes.Contains(type) || ClipTypes.IsLocalOnly(type) || size <= 0 || size > Math.Min(o.PerFormatBytes, SyncLimits.MaxFormatBytes)) return false;
         if (!o.IncludeImages && (ClipTypes.ImageTypes.Contains(type) || type == ClipTypes.Pdf)) return false;
         if (!o.IncludeRichFormats && (ClipTypes.RichTextTypes.Contains(type) || type == "Apple Web Archive pasteboard type")) return false;
         return true;
@@ -333,7 +334,7 @@ public sealed class SyncEngine
                 if (_st.Index.ContainsKey(sc.ContentHash)) { summary.AlreadyPresent++; continue; }
                 if (honourTombstones && _tomb.Tombstones.ContainsKey(sc.ContentHash)) { summary.Tombstoned++; continue; }
                 if (maxNewClips is { } cap && newCount >= cap) { summary.Limited++; continue; }
-                var formats = sc.Formats.Where(f => !FileReferenceTypes.Contains(f.Type)).Select(f => new ClipFormat(f.Type, f.Data)).ToList();
+                var formats = sc.Formats.Where(f => !FileReferenceTypes.Contains(f.Type) && !ClipTypes.IsLocalOnly(f.Type)).Select(f => new ClipFormat(f.Type, f.Data)).ToList();
                 if (formats.Count == 0) continue;
                 var parent = sc.GroupUid is { } gu ? Resolve(gu) : ClipConstants.TopLevelParent;
                 var opts = new AddOptions { AllowDuplicates = true, AllowBackToBackDuplicates = true, MakeTopSticky = sc.StickyTop, MakeLastSticky = sc.StickyLast };

@@ -830,9 +830,9 @@ internal static class SelfTestRunner
             }, expectStoredText: delayed);
             Assert(lazy.Renders > 0, "(e) the data object was never asked to render");
 
-            // (f) / (iv) Same as other clipboard managers: "don't show in clipboard history" alone is recorded by default...
-            const string noHistory = "ClipFox capture test: CanIncludeInClipboardHistory = 0 is recorded, as other clipboard managers do";
-            Case("(f) CanIncludeInClipboardHistory=0 ⇒ stored (as other clipboard managers do)", () => RawWrite(hwnd,
+            // (f) / (iv) "don't show in clipboard history" alone is recorded by default...
+            const string noHistory = "ClipFox capture test: CanIncludeInClipboardHistory = 0 is recorded by default";
+            Case("(f) CanIncludeInClipboardHistory=0 ⇒ stored (default)", () => RawWrite(hwnd,
                 (Native.CF_UNICODETEXT, ClipboardIO.Utf16Z(noHistory)), (ClipFormats.CanIncludeInHistory, Dword(0))), expectStoredText: noHistory);
             // ...and skipped only with the stricter setting.
             AppServices.Ui.SkipNoHistoryCopies = true;

@@ -188,16 +188,24 @@ internal sealed class ClipboardMonitor : IDisposable
                 MaxTotalBytes = maxBytes,
                 ReadRich = ui.KeepRichFormats,
                 SkipNoHistory = ui.SkipNoHistoryCopies,
-                Patient = true,
-                Note = n =>
+                KeepAllFormats = s.KeepAllFormats,
+                ExcludedFormats = s.ExcludedFormatList,
+                ReadVirtualFiles = s.CaptureVirtualFiles,
+                FileContents = s.CopyFileContents ? ClipboardIO.FileContentsOptions(maxBytes) : null,
+                VirtualCache = s.CaptureVirtualFiles ? VirtualFiles : null,
+                VirtualLimits = new VirtualFileLimits
                 {
-                    lock (notes) notes.Add(n);
-                    if (n.StartsWith("clipboard was held", StringComparison.Ordinal)) Interlocked.Increment(ref CaptureDiagnostics.BusyWaits);
-                    else if (n.StartsWith("retry ", StringComparison.Ordinal)) Interlocked.Increment(ref CaptureDiagnostics.ContentRetries);
+                    PerFileBytes = maxBytes > 0 ? Math.Min(maxBytes, new VirtualFileLimits().PerFileBytes) : new VirtualFileLimits().PerFileBytes,
                 },
+                Patient = true,
+                Counters = new ReadCounters(),
+                Note = n => { lock (notes) notes.Add(n); },
             };
             var reader = _reader;
             var snap = await reader.Run(() => ClipboardIO.Read(reader.Hwnd, readOptions));
+            // Contention counters of the Core read loop (ClipboardReadLoop) → capture diagnostics.
+            Interlocked.Add(ref CaptureDiagnostics.BusyWaits, readOptions.Counters.BusyWaits);
+            Interlocked.Add(ref CaptureDiagnostics.ContentRetries, readOptions.Counters.ContentRetries);
             if (snap is null)
             {
                 // Never drop a copy because the clipboard is busy: un-consume the sequence number and try again.
@@ -224,7 +232,7 @@ internal sealed class ClipboardMonitor : IDisposable
                 return;
             }
             if (snap.NoHistory)
-                lock (notes) notes.Add("marked CanIncludeInClipboardHistory=0: recorded, as other clipboard managers do (Settings › Advanced can skip these)");
+                lock (notes) notes.Add("marked CanIncludeInClipboardHistory=0: recorded by default (Settings › Advanced › Skip copies that apps keep out of Windows clipboard history)");
 
             int descChars = s.DescTextSize;
             var built = await reader.Run(() => Convert(snap, descChars, n => { lock (notes) notes.Add(n); }));
@@ -236,7 +244,8 @@ internal sealed class ClipboardMonitor : IDisposable
                     CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
                 }
                 else CaptureDiagnostics.Record(trigger, formatNames,
-                    snap.ImageListed ? "skipped: image formats are listed but no image data could be read" : "skipped: no format ClipFox records",
+                    snap.ShellIdListSkip is { } shellSkip ? $"skipped: {shellSkip}"
+                    : snap.ImageListed ? "skipped: image formats are listed but no image data could be read" : "skipped: no format ClipFox records",
                     Snapshot(notes));
                 return;
             }
@@ -252,22 +261,12 @@ internal sealed class ClipboardMonitor : IDisposable
                 }
             }
 
-            long total = built.Formats.Sum(f => (long)f.Data.Length);
-            if (maxBytes > 0 && total > maxBytes)
+            // Drop optional extras largest-first (Windows-only types, then RTF / HTML), then give up (as the Mac app).
+            if (!SnapshotConvert.FitToMaxSize(built.Formats, maxBytes))
             {
-                // Drop rich extras largest-first, then give up (as the Mac app).
-                foreach (var extra in built.Formats.Where(f => f.Type is ClipTypes.Rtf or ClipTypes.Html).OrderByDescending(f => f.Data.Length).ToList())
-                {
-                    built.Formats.Remove(extra);
-                    total -= extra.Data.Length;
-                    if (total <= maxBytes) break;
-                }
-                if (total > maxBytes)
-                {
-                    AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
-                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
-                    return;
-                }
+                AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
+                CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
+                return;
             }
 
             long parent = CaptureNextIntoGroup ?? ClipConstants.TopLevelParent;
@@ -344,98 +343,45 @@ internal sealed class ClipboardMonitor : IDisposable
     private static bool IsOwnProcess(string exeName) =>
         exeName.Length > 0 && string.Equals(exeName, System.IO.Path.GetFileName(Paths.ExePath), StringComparison.OrdinalIgnoreCase);
 
-    private sealed class Built
+    /// <summary>Snapshot → store formats + description (Core <see cref="SnapshotConvert"/>). Runs on the reader's STA
+    /// thread (image conversion through WIC / GDI+).</summary>
+    private static ConvertedClip Convert(ClipboardSnapshot snap, int descChars, Action<string>? note = null)
     {
-        public List<ClipFormat> Formats = new();
-        public string Description = "";
-        public string? Text;
-        public string? ImageDecoder;
-    }
-
-    /// <summary>Snapshot → store formats + description. Runs on the reader's STA thread (image conversion).</summary>
-    private static Built Convert(ClipboardSnapshot snap, int descChars, Action<string>? note = null)
-    {
-        var b = new Built();
-        (int W, int H)? imageSize = null;
-
-        if (!string.IsNullOrEmpty(snap.Text))
-        {
-            b.Text = snap.Text;
-            b.Formats.Add(new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(snap.Text)));
-        }
-        if (snap.Rtf is { Length: > 0 }) b.Formats.Add(new ClipFormat(ClipTypes.Rtf, snap.Rtf));
-        if (snap.HtmlCf is { Length: > 0 })
-        {
-            // Byte offsets in the CF_HTML header refer to the UTF-8 bytes, so extract from the raw buffer.
-            var fragment = CfHtml.ExtractFragment(snap.HtmlCf);
-            if (!string.IsNullOrEmpty(fragment))
-            {
-                b.Formats.Add(new ClipFormat(ClipTypes.Html, Encoding.UTF8.GetBytes(fragment)));
-                if (b.Text is null)
-                {
-                    // HTML-only content (some browsers/apps): derive text locally (no network, bounded converter).
-                    try
-                    {
-                        var md = HtmlToMarkdown.PlainText(fragment);
-                        if (!string.IsNullOrWhiteSpace(md))
-                        {
-                            b.Text = md;
-                            b.Formats.Insert(0, new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(md)));
-                        }
-                    }
-                    catch { }
-                }
-            }
-        }
-        if (snap.Images.Count > 0)
+        var b = SnapshotConvert.Convert(snap, descChars, candidates =>
         {
             // Decoder chain: PNG → CF_DIBV5 → CF_DIB (managed, GDI+, WIC) → JPEG → CF_BITMAP; raw bytes as a last resort.
-            var image = ImageCapture.Decode(snap.Images);
-            foreach (var f in image.Failures) note?.Invoke(f);
-            if (image.Format is not null)
-            {
-                b.Formats.Add(image.Format);
-                imageSize = image.Size;
-                b.ImageDecoder = image.Decoder;
-                note?.Invoke($"image: {image.Decoder}{(image.Size is { } sz ? $", {sz.W}×{sz.H}" : "")}");
-                if (image.IsRaw) Log.Warn($"Clipboard image could not be decoded ({string.Join("; ", image.Failures)}); kept the raw data");
-            }
-        }
-
-        if (snap.Files is { Count: > 0 })
-        {
-            var urls = snap.Files.Select(f => { try { return new Uri(f).AbsoluteUri; } catch { return null; } })
-                .Where(u => u is not null).ToList();
-            if (urls.Count > 0) b.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(string.Join("\n", urls))));
-        }
-
-        b.Description = Describe(b.Text, snap.Files, imageSize, descChars);
-        if (b.Description.Length == 0 && b.Formats.Any(f => f.Type is ClipTypes.Png or ClipTypes.Jpeg or ClipTypes.RawDib)) b.Description = "Image";
-        if (b.Description.Length == 0 && b.Formats.Count > 0) b.Description = ClipTypes.DisplayName(b.Formats[0].Type);
+            var image = ImageCapture.Decode(candidates);
+            return new ImageDecodeResult(image.Format, image.Size, image.Decoder, image.IsRaw, image.Failures);
+        }, note);
+        if (b.ImageIsRaw) Log.Warn($"Clipboard image could not be decoded ({string.Join("; ", b.ImageFailures)}); kept the raw data");
         return b;
     }
 
-    /// <summary>Same rule as the Mac app: files → "Copied File(s) - a, b"; text → first N chars (leading whitespace dropped); image → "Image (W × H)".</summary>
-    public static string Describe(string? text, IReadOnlyList<string>? files, (int W, int H)? imageSize, int maxChars)
+    /// <summary>Same rule as the Mac app (Core <see cref="SnapshotConvert.Describe"/>).</summary>
+    public static string Describe(string? text, IReadOnlyList<string>? files, (int W, int H)? imageSize, int maxChars) =>
+        SnapshotConvert.Describe(text, files, imageSize, maxChars);
+
+    /// <summary>ClipFox's cache of copied virtual files (%LOCALAPPDATA%\ClipFox\VirtualFiles).</summary>
+    internal static readonly VirtualFileCache VirtualFiles = new(Paths.VirtualFilesDir);
+
+    /// <summary>Removes cache folders no clip references any more (bounded; off the UI thread).</summary>
+    internal static void SweepVirtualFiles()
     {
-        maxChars = Math.Max(maxChars, 20);
-        if (files is { Count: > 0 })
+        if (!System.IO.Directory.Exists(VirtualFiles.Root)) return;
+        Task.Run(() =>
         {
-            var names = files.Select(f => System.IO.Path.GetFileName(f.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : f);
-            var d = "Copied File(s) - " + string.Join(", ", names);
-            return d.Length > maxChars ? d[..maxChars] : d;
-        }
-        if (!string.IsNullOrEmpty(text))
-        {
-            var t = text.TrimStart();
-            if (t.Length > 0) return t.Length > maxChars ? t[..maxChars] : t;
-        }
-        if (imageSize is { } sz) return $"Image ({sz.W} × {sz.H})";
-        return "";
+            try
+            {
+                int n = VirtualFiles.Sweep(AppServices.Store, DateTimeOffset.UtcNow);
+                if (n > 0) Log.Info($"Virtual-file cache: removed {n} unused folders");
+            }
+            catch (Exception ex) { Log.Error("Virtual-file cache sweep failed", ex); }
+        });
     }
 
     private static void RunRetention()
     {
+        SweepVirtualFiles();
         var (max, days) = AppServices.Settings.Retention;
         if (max is null && days is null) return;
         Task.Run(() =>

@@ -149,6 +149,8 @@ internal static class Native
 
     // ---------------------------------------------------------------- kernel32: memory / process / console
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+    /// <summary>The system ANSI code page (for fWide = 0 DROPFILES lists).</summary>
+    [DllImport("kernel32.dll")] public static extern uint GetACP();
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalLock(IntPtr hMem);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr hMem);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern UIntPtr GlobalSize(IntPtr hMem);
@@ -246,6 +248,20 @@ internal static class Native
     [DllImport("gdi32.dll")] public static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint cLines, byte[]? lpvBits, byte[] lpbmi, uint usage);
     [DllImport("gdi32.dll")] public static extern IntPtr SelectPalette(IntPtr hdc, IntPtr hpal, bool bForceBackground);
     [DllImport("gdi32.dll")] public static extern uint RealizePalette(IntPtr hdc);
+
+    // ---------------------------------------------------------------- GDI: enhanced metafiles (CF_ENHMETAFILE)
+    // https://learn.microsoft.com/windows/win32/api/wingdi/nf-wingdi-getenhmetafilebits and SetEnhMetaFileBits / PlayEnhMetaFile.
+    [DllImport("gdi32.dll")] public static extern uint GetEnhMetaFileBits(IntPtr hEMF, uint nSize, byte[]? lpData);
+    [DllImport("gdi32.dll")] public static extern IntPtr SetEnhMetaFileBits(uint nSize, byte[] pb);
+    [DllImport("gdi32.dll")] public static extern bool DeleteEnhMetaFile(IntPtr hmf);
+    [DllImport("gdi32.dll")] public static extern bool PlayEnhMetaFile(IntPtr hdc, IntPtr hmf, ref RECT lprect);
+    /// <summary>pbmi: a BITMAPINFOHEADER (40 bytes); ppvBits receives the pixel pointer (owned by the section).</summary>
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr hdc, byte[] pbmi, uint usage, out IntPtr ppvBits, IntPtr hSection, uint offset);
+    [DllImport("gdi32.dll")] public static extern bool GdiFlush();
+
+    // ---------------------------------------------------------------- Shell: "Shell IDList Array" items → paths
+    /// <summary>pidl: an absolute ITEMIDLIST in unmanaged memory; pszPath: MAX_PATH (or longer with SHGetPathFromIDListEx) buffer.</summary>
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool SHGetPathFromIDListEx(IntPtr pidl, StringBuilder pszPath, uint cchPath, uint uOpts);
 
     // ---------------------------------------------------------------- OLE clipboard (fallback reads, self-test writes)
     [DllImport("ole32.dll")] public static extern int OleInitialize(IntPtr pvReserved);

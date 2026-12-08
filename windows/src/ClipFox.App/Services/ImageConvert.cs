@@ -66,6 +66,24 @@ internal static class ImageConvert
         catch { return null; }
     }
 
+    /// <summary>Full decode (capped) to straight-alpha RGBA pixels, for the Core image stitcher.</summary>
+    public static ClipFox.Core.DibCodec.Image? DecodeRgba(byte[] data)
+    {
+        try
+        {
+            var src = Decode(data);
+            if (src is null) return null;
+            var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+            int w = bgra.PixelWidth, h = bgra.PixelHeight;
+            if (w <= 0 || h <= 0 || (long)w * h > ClipFox.Core.ImageStitch.MaxPixels) return null;
+            var px = new byte[(long)w * h * 4];
+            bgra.CopyPixels(px, w * 4, 0);
+            for (long i = 0; i < px.LongLength; i += 4) (px[i], px[i + 2]) = (px[i + 2], px[i]);
+            return new ClipFox.Core.DibCodec.Image(w, h, px);
+        }
+        catch { return null; }
+    }
+
     /// <summary>Full decode (capped) as a frozen BitmapSource, for the preview window and drag-out.</summary>
     public static BitmapSource? Decode(byte[] data)
     {

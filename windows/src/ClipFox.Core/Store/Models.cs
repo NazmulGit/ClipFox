@@ -20,6 +20,25 @@ public static class ClipTypes
     /// is not lost (it is listed as "Image (W × H)") and pasting writes CF_DIB back unchanged.
     public const string RawDib = "com.clipfox.dib";
 
+    /// Windows only, additive (no schema change). Custom / registered clipboard formats kept with "Keep all formats":
+    /// "com.clipfox.win." + the reversibly encoded registered name (see WinFormats). Written back under the same name.
+    public const string WinFormatPrefix = "com.clipfox.win.";
+    /// Windows only: capture metadata that has no meaning on another device ("winmeta" never collides with WinFormatPrefix).
+    public const string WinMetaPrefix = "com.clipfox.winmeta.";
+    /// CF_HTML SourceURL + the HTML around the fragment (JSON, see CfHtmlContext). Pasted back by Original.
+    public const string HtmlContext = WinMetaPrefix + "html-context";
+    /// "Preferred DropEffect" of a cut file list (4-byte DWORD; stored only when it is not a plain copy).
+    public const string DropEffect = WinMetaPrefix + "drop-effect";
+    /// Raw EMF of a metafile-only copy (kept next to its PNG rendering when small enough).
+    public const string Emf = WinMetaPrefix + "emf";
+    /// Prefix of the marker type of a clip whose files live in ClipFox's virtual-file cache ("…vfcache.&lt;folder id&gt;").
+    /// The folder id is in the type name (stored in plaintext even for locked clips) so the cache sweep can see it.
+    public const string VirtualFileCachePrefix = WinMetaPrefix + "vfcache.";
+
+    /// Types that stay on this PC: never synced, exported or sent to Friends (custom formats and Windows metadata).
+    public static bool IsLocalOnly(string type) =>
+        type.StartsWith(WinFormatPrefix, StringComparison.Ordinal) || type.StartsWith(WinMetaPrefix, StringComparison.Ordinal);
+
     /// Image formats, in display / export preference order.
     public static readonly IReadOnlyList<string> ImageTypes = [Png, Tiff, Jpeg, Gif, Heic];
     /// Formats that carry styled text.
@@ -43,6 +62,11 @@ public static class ClipTypes
         FileUrl => "File References",
         Url => "Link",
         UrlName => "Link Title",
+        HtmlContext => "HTML Source Page",
+        DropEffect => "Cut (Move) Flag",
+        Emf => "Metafile (EMF)",
+        _ when type.StartsWith(VirtualFileCachePrefix, StringComparison.Ordinal) => "Cached Virtual Files",
+        _ when type.StartsWith(WinFormatPrefix, StringComparison.Ordinal) => "Windows Format: " + (WinFormats.NameFromType(type) ?? type),
         _ => type,
     };
 }

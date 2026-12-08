@@ -16,6 +16,9 @@ internal static class ClipActions
     public static Task Paste(IReadOnlyList<long> ids, PasteFormat? format, TextTransform? transform, IntPtr target) =>
         AppServices.PasteImpl?.PasteClipsAsync(ids, format, transform, target) ?? Task.CompletedTask;
 
+    public static Task PasteStitched(IReadOnlyList<long> ids, StitchDirection dir, IntPtr target) =>
+        AppServices.PasteImpl?.PasteStitchedAsync(ids, dir, target) ?? Task.CompletedTask;
+
     public static async Task Copy(IReadOnlyList<long> ids, PasteFormat format = PasteFormat.Original, TextTransform? transform = null)
     {
         if (AppServices.PasteImpl is { } p && await p.CopyClipsAsync(ids, format, transform))

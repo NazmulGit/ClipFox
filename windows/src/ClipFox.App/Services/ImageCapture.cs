@@ -48,6 +48,14 @@ internal static class ImageCapture
                     failures.Add($"{c.Source}: not a decodable JPEG ({c.Data.Length} bytes)");
                     break;
                 }
+                case ImageKind.Encoded:
+                {
+                    // GIF / TIFF offered without PNG or DIB: stored as PNG (first frame), like JPEG.
+                    if (ImageConvert.EncodedToPng(c.Data, out var dec) is { } png && ImageSniff.PngSize(png) is { } size)
+                        return new Result(new ClipFormat(ClipTypes.Png, png), size, $"{c.Source} → PNG via {dec}", failures);
+                    failures.Add($"{c.Source}: not a decodable image ({c.Data.Length} bytes)");
+                    break;
+                }
             }
         }
 
@@ -62,6 +70,9 @@ internal static class ImageCapture
         if (candidates.FirstOrDefault(c => c.Kind == ImageKind.Png) is { } rawPng)
             return new Result(new ClipFormat(ClipTypes.Png, rawPng.Data), ImageSniff.PngSize(rawPng.Data),
                 $"raw {rawPng.Source} kept (no decoder could read it)", failures) { IsRaw = true };
+        if (candidates.FirstOrDefault(c => c.Kind == ImageKind.Encoded && (ImageSniff.IsGif(c.Data) || ImageSniff.IsTiff(c.Data))) is { } enc)
+            return new Result(new ClipFormat(ImageSniff.IsGif(enc.Data) ? ClipTypes.Gif : ClipTypes.Tiff, enc.Data), null,
+                $"raw {enc.Source} kept (no decoder could read it)", failures) { IsRaw = true };
         return new Result(null, null, null, failures);
     }
 }

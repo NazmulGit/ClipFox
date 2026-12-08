@@ -183,7 +183,7 @@ enumeration + 1×1 BitBlt (SKIP when no display); Credential Manager write/read/
 `ClipboardMonitor`, `ApplySettings` with default settings, a temp store), a GC is forced, and a separate STA thread
 writes the clipboard: (a) Unicode text, (a2) WinForms `Clipboard.SetText`, (b) text + `CanUploadToCloudClipboard`=0,
 (c) PNG + CF_DIB like Snipping Tool, (d) CF_BITMAP only (plus the `GetDIBits` path directly), (e) an OLE data object
-with delayed rendering, (f) `CanIncludeInClipboardHistory`=0 (stored, as other clipboard managers do) and (f2) the same with the strict
+with delayed rendering, (f) `CanIncludeInClipboardHistory`=0 (stored by default) and (f2) the same with the strict
 setting (skipped), (g) ClipFox's marker, (h) `ExcludeClipboardContentFromMonitorProcessing`, (h2) `Clipboard Viewer
 Ignore`, and the Lightshot report: (i) a Qt-style `IDataObject` via `OleSetClipboard` (delayed rendering; CF_DIB
 BI_BITFIELDS with masks after a 40-byte header, CF_DIBV5 with a profile, "PNG" as TYMED_ISTREAM), (ii) the same while a

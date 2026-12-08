@@ -216,5 +216,12 @@ sync format. Differences from the Mac app:
 - Area screenshot on **PrintScreen** (falls back to Ctrl+Shift+4 when the Snipping Tool owns the key), window
   Ctrl+Shift+5, full screen Ctrl+Shift+3; Beautify has 19 presets including a Windows 11 frame.
 - Locked notes unlock with Windows Hello / your Windows account or a ClipFox password.
+- Clipboard formats: text, RTF, HTML, images (PNG, DIB/DIBV5, bitmap, JPEG, GIF, TIFF; stored as PNG) and file lists
+  (including UNC and long paths); the parity additions below. Details in
+  [kb/rich-formats.md](kb/rich-formats.md) (section *Windows: clipboard formats*).
+- Windows clipboard parity: RichEdit RTF, CF_HTML source URL and context, cut flag of file lists, Shell IDList Array
+  items with paths, metafile-only copies (PNG + raw EMF), Original multi-paste merging HTML and RTF, Special Paste ›
+  Stitch Images Side by Side / Top to Bottom. Opt-in, off by default: Keep all clipboard formats (app formats, never
+  synced), Copy virtual files (mail attachments, zip items, capped cache), Copy file contents.
 - Friends (LAN sharing) is available on the Mac only.
 - Installer (per-user, no admin) or portable zip; not code-signed, so SmartScreen warns on first run.
