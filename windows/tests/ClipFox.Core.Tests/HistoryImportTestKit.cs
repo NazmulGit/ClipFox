@@ -144,8 +144,8 @@ internal static class HistoryImportGuard
         string full, r;
         try
         {
-            full = System.IO.Path.GetFullPath(path);
-            r = System.IO.Path.GetFullPath(root);
+            full = System.IO.Path.GetFullPath(SourceDatabase.PlainPath(path));   // \\?\ forms compare as plain paths
+            r = System.IO.Path.GetFullPath(SourceDatabase.PlainPath(root));
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
         full = full.Replace('/', '\\');
@@ -160,7 +160,7 @@ internal static class HistoryImportGuard
         var bad = new List<string>();
         foreach (var p in recorded)
         {
-            if (IsUnder(p, forbiddenRoot + "\\") || string.Equals(System.IO.Path.GetFullPath(p).TrimEnd('\\'), forbiddenRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            if (IsUnder(p, forbiddenRoot + "\\") || string.Equals(System.IO.Path.GetFullPath(SourceDatabase.PlainPath(p)).TrimEnd('\\'), forbiddenRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 bad.Add("forbidden: " + p);
             else if (!allowedRoots.Any(r => IsUnder(p, r)))
                 bad.Add("outside the test roots: " + p);

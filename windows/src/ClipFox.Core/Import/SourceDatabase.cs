@@ -142,13 +142,23 @@ internal sealed class SourceDatabase : IDisposable
         catch (UnauthorizedAccessException) { throw new ImportRejectedException(ImportRejectReason.InUse); }
     }
 
+    /// The path without a Win32 device prefix: \\?\UNC\server\share -> \\server\share; \\?\C:\x and \\.\C:\x -> C:\x
+    /// (an SQLite URI path can't carry the prefix).
+    internal static string PlainPath(string path)
+    {
+        var p = path.Replace('/', '\\');
+        if (p.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + p[8..];
+        if (p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal)) return p[4..];
+        return path;
+    }
+
     /// file: URI with mode=ro and immutable=1 (no locks, no -shm / -wal files). Every byte outside the unreserved set is
     /// percent-encoded, so '%', '?' and '#' in a path can't change the URI.
     internal static string ImmutableUri(string path)
     {
-        var full = Path.GetFullPath(path).Replace('\\', '/');
-        if (full.StartsWith("//", StringComparison.Ordinal)) full = "//" + full.TrimStart('/');   // UNC: file:////server/share/...
-        else if (!full.StartsWith('/')) full = "/" + full;                                       // drive: file:///C:/...
+        var full = Path.GetFullPath(PlainPath(path)).Replace('\\', '/');
+        // UNC "//server/share/..." -> file:////server/share/... ; drive "C:/..." -> file:///C:/...
+        full = full.StartsWith("//", StringComparison.Ordinal) ? "//" + full : "///" + full.TrimStart('/');
         var sb = new StringBuilder("file:", full.Length + 32);
         foreach (var b in Encoding.UTF8.GetBytes(full))
         {

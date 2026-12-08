@@ -132,10 +132,18 @@ public class HistoryImportFileListTests : HistoryImportTestBase
         using (store)
         {
             Assert.Equal(1, s.ClipsImported);
-            Assert.Equal(1, s.SkippedByReason[ImportSkipReasons.MalformedFileList]);
+            // A list of DropFiles.MaxEntries entries is bigger than MaxFileListBytes: the size cap stops it before parsing.
+            Assert.Equal(1, s.SkippedByReason[kind == "entry-cap" ? ImportSkipReasons.BlobTooLarge : ImportSkipReasons.MalformedFileList]);
             Assert.Equal("SYNTHETIC-GOOD", store.Clips(new ClipFilter { Limit = 0 }).Single().Text);
             HistoryImportHardeningTests.AssertContentFree(s.ToUserMessage());
         }
+    }
+
+    [Fact]
+    public void EntryCapList_IsRejectedByTheParserToo()
+    {
+        Assert.True(BadList("entry-cap").Length > WindowsFormatMapping.MaxFileListBytes);
+        Assert.Null(WindowsFormatMapping.ConvertFileList(BadList("entry-cap")));   // second line of defence
     }
 
     [Fact]

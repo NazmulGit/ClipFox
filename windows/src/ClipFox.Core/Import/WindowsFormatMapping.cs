@@ -24,6 +24,10 @@ internal static class WindowsFormatMapping
 {
     /// Longest format name accepted (longer = malformed).
     internal const int MaxNameChars = 256;
+    /// Largest CF_HDROP blob converted (bounds the URL strings built from it; more = blob-too-large).
+    internal const long MaxFileListBytes = 8L * 1024 * 1024;
+    /// Longest path in a file list (the Win32 extended-length limit); longer = malformed-file-list.
+    internal const int MaxPathChars = 32_767;
 
     /// What a stored format name is, and the reason it is skipped (null when it may be used).
     internal static (SourceFormatKind Kind, string? Reason) Classify(string? name, ImportOptions o)
@@ -122,7 +126,8 @@ internal static class WindowsFormatMapping
         if (drop is not null)
         {
             ct.ThrowIfCancellationRequested();
-            if (ConvertFileList(drop) is { } files)
+            if (drop.Length > MaxFileListBytes) skip(ImportSkipReasons.BlobTooLarge);
+            else if (ConvertFileList(drop) is { } files)
             {
                 r.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(files.Urls)));
                 r.Files = files.Paths;
@@ -141,14 +146,18 @@ internal static class WindowsFormatMapping
     /// CF_HDROP bytes (DROPFILES + double-NUL-terminated paths; an ANSI list is read as Windows-1252, the source PC's code
     /// page being unknown) -> newline-joined file:// URLs. PATH STRINGS ONLY: the listed files are never opened, stat'ed or
     /// probed. Null when the header is invalid, the list is empty, reaches DropFiles.MaxEntries (it may have been cut),
-    /// contains a control character, or has no absolute path.
+    /// contains a control character or a path longer than MaxPathChars, or has no absolute path. Callers bound the blob by
+    /// MaxFileListBytes first.
     internal static (string Urls, List<string> Paths)? ConvertFileList(byte[] data)
     {
         var list = DropFiles.Parse(data);
         if (list is null || list.Count == 0 || list.Count >= DropFiles.MaxEntries) return null;
         foreach (var path in list)
+        {
+            if (path.Length > MaxPathChars) return null;
             foreach (var c in path)
                 if (c < 0x20 || c == 0x7F) return null;
+        }
         var urls = FileUrls.Join(list);
         return urls.Length == 0 ? null : (urls, list);
     }
@@ -166,7 +175,7 @@ internal static class WindowsFormatMapping
         switch (kind)
         {
             case SourceFormatKind.PngMime:
-                return data.AsSpan().StartsWith(PngSignature) ? (new ClipFormat(ClipTypes.Png, data), null, null) : (null, null, ImportSkipReasons.UndecodableImage);
+                return CheckPng(data, o);
             case SourceFormatKind.Jpeg:
                 return IsJpeg(data) ? (new ClipFormat(ClipTypes.Jpeg, data), null, null) : (null, null, ImportSkipReasons.UndecodableImage);
             case SourceFormatKind.Gif:
@@ -212,8 +221,22 @@ internal static class WindowsFormatMapping
         if (DibCodec.Probe(dib) is not { } info) return (null, null, Undecodable);
         if (info.Width > DibCodec.MaxDimension || info.Height > DibCodec.MaxDimension || (long)info.Width * info.Height > o.EffectiveImagePixels)
             return (null, null, ImportSkipReasons.ImageTooLarge);
-        return DibCodec.ToPng(dib) is { Length: > 0 } png
-            ? (new ClipFormat(ClipTypes.Png, png), (info.Width, info.Height), null)
-            : (null, null, Undecodable);
+        if (DibCodec.ToPng(dib) is not { Length: > 0 } png) return (null, null, Undecodable);
+        var checkedPng = CheckPng(png, o);   // BI_PNG: the embedded stream's own size counts too
+        return checkedPng.Format is null ? checkedPng : (checkedPng.Format, (info.Width, info.Height), null);
+    }
+
+    /// A PNG stream kept as stored: signature, IHDR first, and the size IHDR claims within the same limits as a DIB
+    /// (the stream is not decoded here; a viewer would decode it later).
+    internal static (ClipFormat? Format, (int W, int H)? Size, string? Reason) CheckPng(byte[] data, ImportOptions o)
+    {
+        var b = data.AsSpan();
+        if (b.Length < 24 || !b.StartsWith(PngSignature) || !b.Slice(12, 4).SequenceEqual("IHDR"u8))
+            return (null, null, ImportSkipReasons.UndecodableImage);
+        int w = BinaryPrimitives.ReadInt32BigEndian(b[16..]), h = BinaryPrimitives.ReadInt32BigEndian(b[20..]);
+        if (w <= 0 || h <= 0) return (null, null, ImportSkipReasons.UndecodableImage);
+        if (w > DibCodec.MaxDimension || h > DibCodec.MaxDimension || (long)w * h > o.EffectiveImagePixels)
+            return (null, null, ImportSkipReasons.ImageTooLarge);
+        return (new ClipFormat(ClipTypes.Png, data), (w, h), null);
     }
 }

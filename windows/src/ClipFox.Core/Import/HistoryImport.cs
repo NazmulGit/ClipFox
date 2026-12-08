@@ -18,6 +18,14 @@ public static class HistoryImport
     /// Source app stored on every imported clip (provenance). To undo an import, delete the clips with this source app.
     public const string ImportedSourceApp = "Ditto (imported)";
 
+    /// Largest stored description / quick-paste / group-name value read (bytes). A bigger value is not loaded: the clip's
+    /// description is then derived from its formats, its quick-paste text is empty and a group gets an empty name.
+    internal const long MaxSourceTextBytes = 1024 * 1024;
+
+    /// substr of a TEXT column, only when its stored size is at most $textMax (octet_length doesn't load the value).
+    private static string SmallText(string column) =>
+        "CASE WHEN octet_length(" + column + ") <= $textMax THEN substr(" + column + ", 1, $chars) END";
+
     /// Where the importable database lives by default (LegacyNames.ImportDatabaseDefaultPath).
     public static string DefaultPath => LegacyNames.ImportDatabaseDefaultPath;
 
@@ -60,9 +68,10 @@ public static class HistoryImport
         var groups = SourceDatabase.Guard(() =>
         {
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT lID, substr(" + Col("mText", "''") + ", 1, $chars), " + Col("lParentID", "-1") +
+            cmd.CommandText = "SELECT lID, " + SmallText(Col("mText", "''")) + ", " + Col("lParentID", "-1") +
                               " FROM Main WHERE " + isGroup + " <> 0 ORDER BY lID LIMIT $n";
             cmd.Parameters.AddWithValue("$chars", (long)MaxImportTextChars);
+            cmd.Parameters.AddWithValue("$textMax", MaxSourceTextBytes);
             cmd.Parameters.AddWithValue("$n", (long)Math.Max(0, o.MaxGroups));
             using var r = cmd.ExecuteReader();
             var list = new List<GroupRow>();
@@ -94,9 +103,12 @@ public static class HistoryImport
         var scanCancelled = SourceDatabase.Guard(() =>
         {
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT lParentID, rowid, substr(strClipBoardFormat, 1, $nameMax), typeof(ooData), length(ooData), " +
+            // A name is read only when it is TEXT of at most MaxNameChars * 4 + 4 bytes, and the size only for BLOBs:
+            // octet_length / length of those don't load the value, so a huge TEXT value is never read.
+            cmd.CommandText = "SELECT lParentID, rowid, CASE WHEN typeof(strClipBoardFormat) = 'text' AND octet_length(strClipBoardFormat) <= $nameMax " +
+                              "THEN strClipBoardFormat END, typeof(ooData), CASE typeof(ooData) WHEN 'blob' THEN length(ooData) ELSE -1 END, " +
                               (src.DataColumns.Contains("encrypted") ? "encrypted" : "0") + " FROM Data";
-            cmd.Parameters.AddWithValue("$nameMax", (long)WindowsFormatMapping.MaxNameChars + 1);
+            cmd.Parameters.AddWithValue("$nameMax", (long)WindowsFormatMapping.MaxNameChars * 4 + 4);
             using var r = cmd.ExecuteReader();
             var seen = 0;
             while (r.Read())
@@ -127,8 +139,8 @@ public static class HistoryImport
         }
 
         // ---- phase 2: one clip at a time
-        var rowSql = "SELECT " + Col("lDate", "0") + ", substr(" + Col("mText", "''") + ", 1, $chars), " + Col("lParentID", "-1") + ", " +
-                     Col("lDontAutoDelete", "0") + ", substr(" + Col("QuickPasteText", "''") + ", 1, $chars), " + Col("lastPasteDate", "0") + ", " +
+        var rowSql = "SELECT " + Col("lDate", "0") + ", " + SmallText(Col("mText", "''")) + ", " + Col("lParentID", "-1") + ", " +
+                     Col("lDontAutoDelete", "0") + ", " + SmallText(Col("QuickPasteText", "''")) + ", " + Col("lastPasteDate", "0") + ", " +
                      Col("isLocked", "0") + " FROM Main WHERE rowid = $r";
         var groupCrcs = new Dictionary<long, HashSet<int>>();
         for (var i = 0; i < order.Count; i++)
@@ -205,6 +217,7 @@ public static class HistoryImport
         {
             cmd.CommandText = rowSql;
             cmd.Parameters.AddWithValue("$chars", (long)MaxImportTextChars);
+            cmd.Parameters.AddWithValue("$textMax", MaxSourceTextBytes);
             cmd.Parameters.AddWithValue("$r", rowId);
             using var r = cmd.ExecuteReader();
             if (!r.Read()) { summary.Skip(ImportSkipReasons.Malformed); return; }
@@ -225,7 +238,11 @@ public static class HistoryImport
             rowReasons.Add(reason);
             summary.SkipFormat(reason);
         }
-        for (var k = 0; k < extraFormats; k++) Fmt(ImportSkipReasons.TooManyFormats);
+        if (extraFormats > 0)   // counted in one step: a clip may have any number of extra rows
+        {
+            rowReasons.Add(ImportSkipReasons.TooManyFormats);
+            summary.SkipFormat(ImportSkipReasons.TooManyFormats, extraFormats);
+        }
 
         // Read only the blobs the mapping can use (first of each kind; custom formats within their caps); everything else
         // is counted without being read, so one clip holds at most MaxClipBytes of source data in memory.
@@ -240,6 +257,7 @@ public static class HistoryImport
             if (reason is not null) { Fmt(reason); continue; }
             if (e.StorageClass != "blob") { Fmt(ImportSkipReasons.Malformed); continue; }
             if (e.Length > o.EffectiveFormatBytes) { Fmt(ImportSkipReasons.BlobTooLarge); continue; }
+            if (kind == SourceFormatKind.HDrop && e.Length > WindowsFormatMapping.MaxFileListBytes) { Fmt(ImportSkipReasons.BlobTooLarge); continue; }
             if (kind == SourceFormatKind.Custom)
             {
                 if (e.Length == 0) { Fmt(ImportSkipReasons.Malformed); continue; }
@@ -280,14 +298,21 @@ public static class HistoryImport
             case AddResultKind.Inserted:
                 summary.ClipsImported++;
                 if (groupCrcs.TryGetValue(parent, out var set)) set.Add(Crc32.ClipCrc(output));
-                if (store.Clip(result.Id) is { } c)
+                try
                 {
-                    if (date > 0) c.Date = ClipStore.FromSeconds(date);
-                    c.LastPasteDate = ClipStore.FromSeconds(Math.Max(date, lastPaste));
-                    if (date <= 0 && lastPaste <= 0) c.LastPasteDate = c.Date;
-                    c.DontAutoDelete = dontAutoDelete;
-                    c.QuickPasteText = quickPaste;
-                    store.Update(c);
+                    if (store.Clip(result.Id) is { } c)
+                    {
+                        if (date > 0) c.Date = ClipStore.FromSeconds(date);
+                        c.LastPasteDate = ClipStore.FromSeconds(Math.Max(date, lastPaste));
+                        if (date <= 0 && lastPaste <= 0) c.LastPasteDate = c.Date;
+                        c.DontAutoDelete = dontAutoDelete;
+                        c.QuickPasteText = quickPaste;
+                        store.Update(c);
+                    }
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // The clip is stored (counted once); only its original dates / flags could not be applied.
                 }
                 break;
             case AddResultKind.DuplicateBumped: summary.Duplicates++; break;
@@ -319,7 +344,7 @@ public static class HistoryImport
             return s.Length > 500 ? s[..500] : s;
         }
         if (!c.UsesNewMapping) return c.Formats[0].Type;
-        if (c.Files is { Count: > 0 } files) return SnapshotConvert.Describe(null, files, null, 500);
+        if (c.Files is { Count: > 0 } files) return SnapshotConvert.Describe(null, files.Count > 512 ? files.GetRange(0, 512) : files, null, 500);
         if (c.HasImage) return c.ImageSize is { } sz ? SnapshotConvert.Describe(null, null, sz, 500) : "Image";
         return ClipTypes.DisplayName(c.Formats[0].Type);
     }
