@@ -89,6 +89,8 @@ internal sealed class ReadOptions : ClipboardReadOptions
     /// <summary>Virtual files (opt-in, <see cref="ClipboardReadOptions.ReadVirtualFiles"/>): where FileContents are copied and the caps.</summary>
     public VirtualFileCache? VirtualCache;
     public VirtualFileLimits? VirtualLimits;
+    /// <summary>"Copy file contents" (opt-in): copied text files also become text, a single image file also an image.</summary>
+    public FileContentsOptions? FileContents;
 
     public ReadOptions() { AnsiEncoding = SystemAnsi.Value; }
 
@@ -241,7 +243,62 @@ internal static class ClipboardIO
                 using (var reader = OleVirtualFileReader.Open(o.Note))
                     if (reader is not null) cache.Materialize(snap, reader, o.VirtualLimits ?? new VirtualFileLimits(), o.Note);
         }
+        // Copy file contents (opt-in): local files only, bounded reads, after the clipboard is closed.
+        if (snap is not null && o.FileContents is { } fc && snap.Files is { Count: > 0 } && snap.IgnoreReason is null)
+            FileContentsCapture.Apply(snap, LocalFileReader.Instance, fc, o.Note);
         return snap;
+    }
+
+    /// <summary>Bounded read of a local file, shared with other writers; directories and unreadable files give null.</summary>
+    private sealed class LocalFileReader : ILocalFileReader
+    {
+        public static readonly LocalFileReader Instance = new();
+
+        /// <summary>Fixed and RAM drives only: network, removable and optical drives can block for a long time.</summary>
+        public static bool IsLocalDrive(string path)
+        {
+            try
+            {
+                var root = System.IO.Path.GetPathRoot(path);
+                return root is { Length: > 0 } && new System.IO.DriveInfo(root).DriveType is System.IO.DriveType.Fixed or System.IO.DriveType.Ram;
+            }
+            catch (Exception) { return false; }
+        }
+
+        public byte[]? Read(string path, long cap, out bool oversize)
+        {
+            oversize = false;
+            try
+            {
+                if (!System.IO.File.Exists(path)) return null;
+                using var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read,
+                    System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete, 1 << 16, System.IO.FileOptions.SequentialScan);
+                if (fs.Length > cap) { oversize = true; return null; }
+                var b = new byte[fs.Length];
+                int total = 0;
+                while (total < b.Length)
+                {
+                    int n = fs.Read(b, total, b.Length - total);
+                    if (n <= 0) break;
+                    total += n;
+                }
+                return total == b.Length ? b : b[..total];
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+        }
+    }
+
+    /// <summary>Caps of "Copy file contents": the user's maximum clip size applies to each file too.</summary>
+    public static FileContentsOptions FileContentsOptions(long maxClipBytes)
+    {
+        var o = new FileContentsOptions { IsLocal = LocalFileReader.IsLocalDrive };
+        if (maxClipBytes > 0)
+        {
+            o.MaxTextBytes = Math.Min(o.MaxTextBytes, maxClipBytes);
+            o.MaxImageBytes = Math.Min(o.MaxImageBytes, maxClipBytes);
+            o.MaxTotalBytes = Math.Min(o.MaxTotalBytes, maxClipBytes);
+        }
+        return o;
     }
 
     /// <summary>

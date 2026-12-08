@@ -52,6 +52,32 @@ internal sealed class PasteService : IPasteService
         return true;
     }
 
+    /// <summary>
+    /// Special Paste ▸ Stitch Images: the selected image clips as one image, side by side or top to bottom (Core
+    /// <see cref="ImageStitch"/>: selection order, at most 16384 pixels per side), then pasted like any image.
+    /// </summary>
+    public async Task<bool> PasteStitchedAsync(IReadOnlyList<long> ids, StitchDirection dir, IntPtr target)
+    {
+        if (ids.Count == 0) return false;
+        if (!await EnsureUnlockedAsync(ids)) return false;
+        var (payload, r) = PasteBuilder.BuildStitched(ids.Select(Load).ToList(), dir, ImageConvert.DecodeRgba);
+        if (payload is null) { AppServices.ShowMessage(r.Error ?? "Nothing to stitch"); return false; }
+        if (!ClipboardIO.Write(_owner, payload)) { AppServices.ShowMessage("The clipboard is busy. Try again."); return false; }
+        AfterUse(ids, payload, pasted: true);
+        if (r.Skipped.Count > 0)
+        {
+            Log.Info($"Stitch: {r.Used} images used; skipped: {string.Join("; ", r.Skipped)}");
+            AppServices.ShowMessage($"Stitched {r.Used} images ({r.Skipped.Count} selected items are not usable images)");
+        }
+        if (!AppServices.Ui.SendPaste || target == IntPtr.Zero)
+        {
+            if (r.Skipped.Count == 0) AppServices.ShowMessage("Stitched image copied to the clipboard");
+            return true;
+        }
+        await SendPasteAsync(target);
+        return true;
+    }
+
     /// <summary>Copy only (Ctrl+C in the popup, Copy As ▸).</summary>
     public async Task<bool> CopyClipsAsync(IReadOnlyList<long> ids, PasteFormat format, TextTransform? transform = null)
     {

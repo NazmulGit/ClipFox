@@ -226,11 +226,14 @@ public static class MultiPaste
     /// Joins parts with a separator; "[LF]", "[CR]", "[TAB]" tokens are expanded.
     public static string Join(IEnumerable<string> parts, string separator, bool reverse)
     {
-        var sep = (separator ?? "").Replace("[LF]", "\n").Replace("[CR]", "\r").Replace("[TAB]", "\t");
+        var sep = Expand(separator);
         var list = parts.ToList();
         if (reverse) list.Reverse();
         return string.Join(sep, list);
     }
+
+    /// The separator setting with "[LF]", "[CR]", "[TAB]" expanded (shared by the text, HTML and RTF merges).
+    public static string Expand(string? separator) => (separator ?? "").Replace("[LF]", "\n").Replace("[CR]", "\r").Replace("[TAB]", "\t");
 }
 
 public static class RtfTransform

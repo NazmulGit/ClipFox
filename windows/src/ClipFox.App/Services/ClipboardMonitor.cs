@@ -191,6 +191,7 @@ internal sealed class ClipboardMonitor : IDisposable
                 KeepAllFormats = s.KeepAllFormats,
                 ExcludedFormats = s.ExcludedFormatList,
                 ReadVirtualFiles = s.CaptureVirtualFiles,
+                FileContents = s.CopyFileContents ? ClipboardIO.FileContentsOptions(maxBytes) : null,
                 VirtualCache = s.CaptureVirtualFiles ? VirtualFiles : null,
                 VirtualLimits = new VirtualFileLimits
                 {

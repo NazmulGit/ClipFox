@@ -527,6 +527,12 @@ internal sealed class SettingsWindow : Window
             "after 20 seconds. The copies are deleted when their clip is deleted or expires, and are never synced. Off by default, " +
             "because reading from a slow source (a phone, a network share, a mail server) can delay capture.",
             S.CaptureVirtualFiles, b => S.CaptureVirtualFiles = b);
+        Toggle(p, "Copy file contents",
+            "When you copy files in Explorer, ClipFox also keeps the text of copied text files (UTF-8 or UTF-16), and the picture " +
+            "of a single copied image file, so the clip can be pasted where files are not accepted. The file list is kept too. " +
+            "Only files on this PC's own drives are read (no network or removable drives): up to 16 files, 4 MB of text, " +
+            "32 MB per image and the maximum clip size. Off by default.",
+            S.CopyFileContents, b => S.CopyFileContents = b);
 
         Section(p, "Data");
         ActionButton(p, "Data folder", Paths.DataDir, "Open", () => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.DataDir }, UseShellExecute = false }));

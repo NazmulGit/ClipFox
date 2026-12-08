@@ -183,7 +183,23 @@ public static class PasteBuilder
     /// </summary>
     private static void MergeRich(IReadOnlyList<PasteClip> clips, PasteBuildOptions o, PastePayload payload)
     {
-        // Filled in by the multi-paste merge (P04).
+        // Same items and order as the joined text (clips without text are left out there too).
+        var items = clips.Select(c => (Clip: c, Text: PlainOf(c, o.Rich))).Where(x => !string.IsNullOrEmpty(x.Text)).ToList();
+        if (!items.Any(x => x.Clip.Html is not null || x.Clip.Rtf is not null)) return;
+        if (o.Reverse) items.Reverse();
+        var sep = MultiPaste.Expand(o.Separator);
+        if (items.Any(x => x.Clip.Html is not null))
+            payload.HtmlFragment = RichMerge.Html(items.Select(x => x.Clip.Html ?? o.Rich.PlainTextToHtml(x.Text!)).ToList(), sep);
+        if (items.Any(x => x.Clip.Rtf is not null))
+            payload.Rtf = RichMerge.Rtf(items.Select(x => (x.Clip.Rtf, x.Text!)).ToList(), sep);
+    }
+
+    /// <summary>"Stitch images": the selected image clips side by side or top to bottom, as one PNG (see <see cref="ImageStitch"/>).</summary>
+    public static (PastePayload? Payload, StitchResult Result) BuildStitched(IReadOnlyList<PasteClip> clips, StitchDirection dir,
+        Func<byte[], DibCodec.Image?> decode)
+    {
+        var r = ImageStitch.Stitch(clips, dir, decode);
+        return (r.Png is null ? null : new PastePayload { Image = r.Png, Concealed = clips.Any(c => c.Locked) }, r);
     }
 }
 
