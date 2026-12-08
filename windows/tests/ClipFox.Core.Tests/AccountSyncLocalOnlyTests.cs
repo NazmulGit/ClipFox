@@ -19,10 +19,10 @@ public class AccountSyncLocalOnlyTests : AccountSyncTestBase
     ];
 
     [Fact]
-    public void Filter_DropsLocalOnlyFormats_KeepsTheRest()
+    public async Task Filter_DropsLocalOnlyFormats_KeepsTheRest()
     {
         var hub = NewHub();
-        var (win, _, _) = AliceAsync(hub, "alice-mac").GetAwaiter().GetResult();
+        var (win, _, _) = await AliceAsync(hub, "alice-mac");
         var id = win.Store.AddClip(WithLocalOnly(Synth.Text(900)), Synth.Text(900), "notepad.exe").Id;
         var onlyLocal = win.Store.AddClip([new ClipFormat(CustomType, [1, 2, 3])], Synth.Text(901), "notepad.exe").Id;
 
