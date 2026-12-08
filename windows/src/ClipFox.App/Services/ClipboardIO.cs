@@ -91,6 +91,8 @@ internal sealed class ReadOptions : ClipboardReadOptions
     public VirtualFileLimits? VirtualLimits;
     /// <summary>"Copy file contents" (opt-in): copied text files also become text, a single image file also an image.</summary>
     public FileContentsOptions? FileContents;
+    /// <summary>Busy / retry counters of this read (null = not counted).</summary>
+    public ReadCounters? Counters;
 
     public ReadOptions() { AnsiEncoding = SystemAnsi.Value; }
 
@@ -115,45 +117,29 @@ internal static class ClipboardIO
     public const int MaxImageFormatBytes = ClipboardSnapshotReader.MaxImageFormatBytes;
 
     /// <summary>Retry delays of a whole read whose delayed-rendered data wasn't ready (ms).</summary>
-    public static readonly int[] ContentRetryDelaysMs = [150, 300, 600, 1200];
+    public static int[] ContentRetryDelaysMs => ClipboardReadLoop.ContentRetryDelaysMs;
 
     /// <summary>Opens the clipboard, retrying up to ~0.5 s. Caller must CloseClipboard when this returns true.</summary>
-    public static bool TryOpen(IntPtr hwnd, int attempts = 12)
-    {
-        for (int i = 0; i < attempts; i++)
-        {
-            if (Native.OpenClipboard(hwnd)) return true;
-            Thread.Sleep(i < 4 ? 10 : 40);
-        }
-        return false;
-    }
+    public static bool TryOpen(IntPtr hwnd, int attempts = 12) => ClipboardReadLoop.TryOpen(new Win32Access(hwnd), attempts);
 
     /// <summary>
-    /// Opens the clipboard, waiting up to <paramref name="budgetMs"/> with backoff (10, 20, 40, 80, then 100 ms) while
-    /// another app — typically a second clipboard manager reading the same copy — holds it. Notes who held it and for
-    /// how long. Caller must CloseClipboard when this returns true.
+    /// Opens the clipboard, waiting up to <paramref name="budgetMs"/> with backoff while another app holds it (Core
+    /// <see cref="ClipboardReadLoop.TryOpenPatient"/>). Caller must CloseClipboard when this returns true.
     /// </summary>
-    public static bool TryOpenPatient(IntPtr hwnd, int budgetMs, Action<string>? note)
+    public static bool TryOpenPatient(IntPtr hwnd, int budgetMs, Action<string>? note) =>
+        ClipboardReadLoop.TryOpenPatient(new Win32Access(hwnd), budgetMs, note);
+
+    /// <summary>The Win32 clipboard for <see cref="ClipboardReadLoop"/>.</summary>
+    private sealed class Win32Access(IntPtr hwnd) : IClipboardAccess
     {
-        if (Native.OpenClipboard(hwnd)) return true;
-        var sw = Stopwatch.StartNew();
-        string holder = Holder();
-        int retries = 0;
-        while (true)
-        {
-            Thread.Sleep(retries < 4 ? 10 << retries : 100);
-            retries++;
-            if (Native.OpenClipboard(hwnd))
-            {
-                note?.Invoke($"clipboard was held by {holder}; opened after {sw.ElapsedMilliseconds} ms ({retries} open retries)");
-                return true;
-            }
-            if (sw.ElapsedMilliseconds >= budgetMs)
-            {
-                note?.Invoke($"clipboard still held by {Holder()} after {sw.ElapsedMilliseconds} ms ({retries} open retries)");
-                return false;
-            }
-        }
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        public bool TryOpen() => Native.OpenClipboard(hwnd);
+        public void Close() => Native.CloseClipboard();
+        public uint SequenceNumber() => Native.GetClipboardSequenceNumber();
+        public string Holder() => ClipboardIO.Holder();
+        public void Sleep(int ms) => Thread.Sleep(ms);
+        public long NowMs => _clock.ElapsedMilliseconds;
+        public ClipboardSnapshot ReadOpen(ClipboardReadOptions o) => ClipboardSnapshotReader.ReadOpen(Win32Source.Instance, o);
     }
 
     /// <summary>Process that has the clipboard open right now (diagnostics: e.g. another clipboard manager).</summary>
@@ -186,34 +172,8 @@ internal static class ClipboardIO
     /// </summary>
     public static ClipboardSnapshot? Read(IntPtr hwnd, ReadOptions o)
     {
-        int attempts = o.Patient ? 1 + ContentRetryDelaysMs.Length : 1;
-        ClipboardSnapshot? snap = null;
-        for (int attempt = 0; attempt < attempts; attempt++)
-        {
-            if (attempt > 0 && snap is not null)
-            {
-                int delay = ContentRetryDelaysMs[attempt - 1];
-                o.Note?.Invoke($"retry {attempt}/{ContentRetryDelaysMs.Length} in {delay} ms: {snap.IncompleteReason(o.ReadRich)}");
-                Thread.Sleep(delay);
-                if (Native.GetClipboardSequenceNumber() != snap.Sequence)
-                    o.Note?.Invoke("the clipboard changed while waiting: reading the newer content");
-            }
-            bool opened = o.Patient ? TryOpenPatient(hwnd, o.OpenBudgetMs, o.Note) : TryOpen(hwnd);
-            if (!opened)
-            {
-                if (snap is null) return null;
-                o.Note?.Invoke("could not reopen the clipboard for the retry: keeping what was read");
-                break;
-            }
-            ClipboardSnapshot current;
-            try { current = ReadOpen(o); }
-            finally { Native.CloseClipboard(); }
-            current.ReadAttempts = attempt + 1;
-            snap = current;
-            if (snap.IgnoreReason is not null) return snap;
-            if (snap.IncompleteReason(o.ReadRich) is null) break;
-            if (attempt == attempts - 1) o.Note?.Invoke($"gave up waiting after {attempts} reads: {snap.IncompleteReason(o.ReadRich)}");
-        }
+        // Open / wait / re-read loop: Core ClipboardReadLoop (tested with a virtual clock).
+        var snap = ClipboardReadLoop.Read(new Win32Access(hwnd), o, o.Patient, o.OpenBudgetMs, o.Counters);
 
         // Last resort for "PNG" offered only through OLE (TYMED_ISTREAM) when the Win32 read returned nothing.
         if (snap is not null && o.Patient && snap.Images.Count == 0 && snap.IgnoreReason is null)
@@ -436,7 +396,6 @@ internal static class ClipboardIO
     }
 
     /// <summary>One read of an open clipboard (the logic lives in ClipFox.Core.ClipboardSnapshotReader).</summary>
-    private static ClipboardSnapshot ReadOpen(ReadOptions o) => ClipboardSnapshotReader.ReadOpen(Win32Source.Instance, o);
 
     /// <summary>The open Win32 clipboard as an <see cref="IClipboardSource"/>. Valid only between OpenClipboard and CloseClipboard.</summary>
     private sealed class Win32Source : IClipboardSource

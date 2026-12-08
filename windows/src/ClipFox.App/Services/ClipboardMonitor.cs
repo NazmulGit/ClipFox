@@ -198,15 +198,14 @@ internal sealed class ClipboardMonitor : IDisposable
                     PerFileBytes = maxBytes > 0 ? Math.Min(maxBytes, new VirtualFileLimits().PerFileBytes) : new VirtualFileLimits().PerFileBytes,
                 },
                 Patient = true,
-                Note = n =>
-                {
-                    lock (notes) notes.Add(n);
-                    if (n.StartsWith("clipboard was held", StringComparison.Ordinal)) Interlocked.Increment(ref CaptureDiagnostics.BusyWaits);
-                    else if (n.StartsWith("retry ", StringComparison.Ordinal)) Interlocked.Increment(ref CaptureDiagnostics.ContentRetries);
-                },
+                Counters = new ReadCounters(),
+                Note = n => { lock (notes) notes.Add(n); },
             };
             var reader = _reader;
             var snap = await reader.Run(() => ClipboardIO.Read(reader.Hwnd, readOptions));
+            // Contention counters of the Core read loop (ClipboardReadLoop) → capture diagnostics.
+            Interlocked.Add(ref CaptureDiagnostics.BusyWaits, readOptions.Counters.BusyWaits);
+            Interlocked.Add(ref CaptureDiagnostics.ContentRetries, readOptions.Counters.ContentRetries);
             if (snap is null)
             {
                 // Never drop a copy because the clipboard is busy: un-consume the sequence number and try again.
