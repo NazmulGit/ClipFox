@@ -239,7 +239,9 @@ A copy made only of these is logged in Clipboard diagnostics as "no format ClipF
 ### Rollback
 **Clipboard parity (this release, CF-I0).** No table, column or index is added and the database stays at
 `PRAGMA user_version` 2, so ClipFox 2.0.0, 2.0.1 and 2.0.2 open a database written by this version (tested with
-synthetic 2.0.x databases). After a rollback:
+synthetic 2.0.x databases). The account-sync preview in the same release adds three additive `Main` columns, also at
+`user_version` 2 (see `account-sync.md`, "Schema change and rollback"); the upgrade tests pin exactly that schema.
+After a rollback:
 - Rows of type `com.clipfox.win.*` and `com.clipfox.winmeta.*` are ignored by the old paste code and deleted with
   their clip. The other formats of those clips (text, RTF, HTML, PNG, file URLs) paste as before.
 - Files in `%LOCALAPPDATA%\ClipFox\VirtualFiles` stay on disk, because 2.0.x does not sweep them. They can be

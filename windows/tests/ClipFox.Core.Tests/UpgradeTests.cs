@@ -10,6 +10,8 @@ namespace ClipFox.Core.Tests;
 /// for Windows (all PRAGMA user_version 2; the CREATE / ALTER statements of ClipStore.Migrate are identical in the three
 /// tags) are written with raw SQL, then opened by the current store. The new Windows-only types are ordinary Data rows:
 /// no schema change, no version bump, so 2.0.x can still open a database written by this build (rollback).
+/// Integrated with account sync (preview), the store also adds three additive Main columns on open (user_version stays
+/// 2); the tests pin the schema to exactly the 2.0.2 schema plus those columns.
 /// </summary>
 public sealed class UpgradeTests : IDisposable
 {
@@ -83,6 +85,31 @@ public sealed class UpgradeTests : IDisposable
         return path;
     }
 
+    /// <summary>
+    /// The only schema change of the release candidate: account sync (preview, P1) adds three columns to Main, additive
+    /// and with user_version still 2 (docs/kb/account-sync.md, "Schema change and rollback"). The clipboard-parity types
+    /// (P0) add none. Same ALTER statements as ClipStore.Migrate, so SQLite stores the same table SQL.
+    /// </summary>
+    private const string AccountSyncColumns = """
+        ALTER TABLE Main ADD COLUMN NoCloud INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE Main ADD COLUMN SyncState INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE Main ADD COLUMN SyncItemId TEXT NULL;
+        """;
+
+    /// <summary>Schema a legacy 2.0.x database must have after this build opened it: the 2.0.2 schema + <see cref="AccountSyncColumns"/>.</summary>
+    private (long Version, string Schema) ExpectedAfterOpen(string name)
+    {
+        var path = CreateLegacy(name);
+        using (var c = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = AccountSyncColumns;
+            cmd.ExecuteNonQuery();
+        }
+        return SchemaOf(path);
+    }
+
     private static (long Version, string Schema) SchemaOf(string path)
     {
         using var c = new SqliteConnection($"Data Source={path};Pooling=False;Mode=ReadOnly");
@@ -116,14 +143,14 @@ public sealed class UpgradeTests : IDisposable
         }
         var schemaAfter = SchemaOf(path);
         Assert.Equal(2, schemaAfter.Version);
-        Assert.Equal(schemaBefore.Schema, schemaAfter.Schema);
+        Assert.Equal(SchemaOf(CreateLegacy(version + "-fresh")), schemaBefore);
+        Assert.Equal(ExpectedAfterOpen(version + "-expected").Schema, schemaAfter.Schema);   // only the additive account-sync columns
     }
 
     [Fact]
     public void Upgrade_NewWindowsTypes_InAnOldStore_AreAdditiveRows_AndSurviveReopen()
     {
         var path = CreateLegacy("2.0.2");
-        var schemaBefore = SchemaOf(path);
         var extras = new List<ClipFormat>
         {
             new(ClipTypes.FileUrl, "file:///D:/c/mail"u8.ToArray()),
@@ -141,7 +168,7 @@ public sealed class UpgradeTests : IDisposable
             Assert.Equal([ClipTypes.VirtualFileCachePrefix + "f00d"], store.TypesWithPrefix(ClipTypes.VirtualFileCachePrefix));
             Assert.Equal(History.Length + 1, store.Clips(new ClipFilter()).Count);
         }
-        Assert.Equal(schemaBefore, SchemaOf(path));                                    // no new table / column / version
+        Assert.Equal(ExpectedAfterOpen("2.0.2-expected"), SchemaOf(path));           // the new types add no table / column / version
     }
 
     [Fact]
@@ -156,7 +183,7 @@ public sealed class UpgradeTests : IDisposable
         // What 2.0.2 checks on open: user_version 2 means "nothing to migrate"; the tables are the ones it created.
         var (version, schema) = SchemaOf(path);
         Assert.Equal(2, version);
-        Assert.Equal(SchemaOf(CreateLegacy("2.0.2-fresh")).Schema, schema);
+        Assert.Equal(ExpectedAfterOpen("2.0.2-expected").Schema, schema);
         // 2.0.2 reads Data rows by type and ignores unknown types; they stay until their clip is deleted (ON DELETE CASCADE).
         using (var store = new ClipStore(path))
         {
