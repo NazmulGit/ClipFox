@@ -19,6 +19,30 @@ All notable changes to ClipFox are recorded here. The format follows
 - **Tests**: the clipboard read logic moved behind a testable interface. 62 new tests use an in-memory clipboard with
   synthetic data. No database, settings or sync change.
 
+### Added (Windows clipboard parity)
+- **RichEdit RTF** (`Rich Text Format Without Objects`, `RichEdit Text and Objects`) is recorded as RTF.
+- **HTML source**: the `SourceURL` and the HTML around a copied fragment are kept and written back by Original paste.
+- **Cut files** keep their cut flag (`Preferred DropEffect`); pasting them in Explorer moves them again. Copy stays
+  the default.
+- **Shell IDList Array** copies with file-system items are recorded as files; others get a clear diagnostic.
+- **Metafile-only copies** (`CF_ENHMETAFILE`) are rendered to PNG; the raw EMF (up to 8 MiB) is written back by
+  Original paste.
+- **Original multi-paste** of HTML / RTF clips writes one HTML fragment and one valid RTF document, with the
+  separator and reverse-order settings.
+- **Special Paste › Stitch Images** Side by Side / Top to Bottom (up to 16384 pixels per side).
+- **Opt-in settings** (Settings › Advanced, all off by default):
+  - "Keep all clipboard formats": registered app formats, byte for byte, written back under the same name.
+  - "Copy virtual files": mail attachments and zip items, copied into a capped cache that is cleaned up with
+    their clips.
+  - "Copy file contents": a copied text file also becomes text; one image file also becomes an image.
+
+  These formats stay on this PC and are never synced.
+- **Clipboard contention**: the open / retry loop moved to Core with busy counters (tested with a virtual clock).
+
+### Changed (Windows)
+- Settings › Advanced: the option that skips copies marked "don't show in clipboard history" has a clearer label and
+  help text. The default (recorded) is unchanged.
+
 ## [2.0.2] - 2026-11-29
 ### Fixed (Windows)
 - Copies are never dropped when another clipboard manager is reading at the same time (wait up to 3 s, retry

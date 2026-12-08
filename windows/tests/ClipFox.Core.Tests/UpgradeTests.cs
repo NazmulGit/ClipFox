@@ -182,6 +182,20 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
+    public void Rollback_NoteInTheKnowledgeBase_DescribesTheSafeDowngrade()
+    {
+        var dir = new DirectoryInfo(TestUtil.FixturesDir);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "docs", "kb", "rich-formats.md"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var kb = Path.Combine(dir!.FullName, "docs", "kb", "rich-formats.md");
+        var text = File.ReadAllText(kb);
+        Assert.Contains("Rollback", text);
+        Assert.Contains("com.clipfox.win.", text);
+        Assert.Contains("user_version", text);
+        Assert.Contains("VirtualFiles", text);
+    }
+
+    [Fact]
     public void Upgrade_OldSettingsJson_LoadsWithEveryNewOptionOff()
     {
         var old = JsonSerializer.Deserialize<AppSettings>("""{"MaxClipSizeBytes":0,"MultiPasteSeparator":"[LF]"}""")!;

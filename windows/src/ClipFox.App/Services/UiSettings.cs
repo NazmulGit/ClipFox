@@ -22,8 +22,8 @@ public sealed class UiSettings
     public bool KeepRichFormats { get; set; } = true;
     /// <summary>
     /// Also skip copies marked "CanIncludeInClipboardHistory" = 0 (don't show in Windows clipboard history). Off by
-    /// default, as other clipboard managers do: password managers also set ExcludeClipboardContentFromMonitorProcessing, which is always
-    /// honoured, while many ordinary apps set only this flag.
+    /// default (ClipFox records these copies; Win+V and some other clipboard managers skip them): password managers also
+    /// set ExcludeClipboardContentFromMonitorProcessing, which is always honoured, while many ordinary apps set only this flag.
     /// </summary>
     public bool SkipNoHistoryCopies { get; set; }
 

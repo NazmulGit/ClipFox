@@ -232,7 +232,7 @@ internal sealed class ClipboardMonitor : IDisposable
                 return;
             }
             if (snap.NoHistory)
-                lock (notes) notes.Add("marked CanIncludeInClipboardHistory=0: recorded, as other clipboard managers do (Settings › Advanced can skip these)");
+                lock (notes) notes.Add("marked CanIncludeInClipboardHistory=0: recorded by default (Settings › Advanced › Skip copies that apps keep out of Windows clipboard history)");
 
             int descChars = s.DescTextSize;
             var built = await reader.Run(() => Convert(snap, descChars, n => { lock (notes) notes.Add(n); }));

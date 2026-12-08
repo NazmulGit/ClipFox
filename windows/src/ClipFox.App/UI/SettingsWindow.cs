@@ -221,10 +221,11 @@ internal sealed class SettingsWindow : Window
         Section(p, "Apps");
         Text(p, "Ignore copies from these apps", "Separate with ;  Wildcards * and ? work. Example: keepass*.exe; 1password.exe", S.ExcludeApps, v => S.ExcludeApps = v.Trim());
         Text(p, "Only record copies from these apps", "Leave empty to record every app.", U.IncludeApps, v => U.IncludeApps = v.Trim());
-        Note(p, "Like other clipboard managers, ClipFox records every copy except those an app marks as private for clipboard managers " +
+        Note(p, "ClipFox records every copy except those an app marks as private for clipboard managers " +
                 "(ExcludeClipboardContentFromMonitorProcessing — set by password managers such as KeePass, Bitwarden and 1Password — " +
                 "or Clipboard Viewer Ignore) and its own pastes. Copies marked only \"don't show in clipboard history\" " +
-                "(CanIncludeInClipboardHistory = 0) or \"don't sync to the cloud\" are recorded; Settings › Advanced can also skip the former.");
+                "(CanIncludeInClipboardHistory = 0) or \"don't sync to the cloud\" are recorded by default; " +
+                "Settings › Advanced › \"Skip copies that apps keep out of Windows clipboard history\" skips the former.");
         Section(p, "Import");
         ActionButton(p, "Import history from another clipboard manager", File.Exists(Paths.ImportDatabasePath)
                 ? $"Found {Paths.ImportDatabasePath}. The other app's data isn't changed."
@@ -508,9 +509,11 @@ internal sealed class SettingsWindow : Window
         Number(p, "Description length (characters)", null, S.DescTextSize, 20, 100_000, v => S.DescTextSize = (int)v);
         Toggle(p, "Keep rich formatting (RTF, HTML)", null, U.KeepRichFormats, b => U.KeepRichFormats = b);
         Number(p, "Wait after a copy (ms)", "Lets apps finish writing all formats before ClipFox reads them.", U.CaptureDebounceMs, 20, 2000, v => U.CaptureDebounceMs = (int)v);
-        Toggle(p, "Also skip copies marked 'don't show in clipboard history' (stricter than other clipboard managers)",
-            "Skips copies whose app sets CanIncludeInClipboardHistory = 0, as Windows clipboard history (Win+V) does. Password managers " +
-            "also mark their copies with ExcludeClipboardContentFromMonitorProcessing, which ClipFox always honours.",
+        Toggle(p, "Skip copies that apps keep out of Windows clipboard history",
+            "Some apps mark a copy \"don't show in clipboard history\" (CanIncludeInClipboardHistory = 0). Windows clipboard history " +
+            "(Win+V) and some other clipboard managers skip these copies. ClipFox records them by default, because many ordinary " +
+            "apps set this mark on everyday copies. Turn this on to skip them too. Copies that password managers mark as private " +
+            "for clipboard managers (ExcludeClipboardContentFromMonitorProcessing) are never recorded, whatever this setting.",
             U.SkipNoHistoryCopies, b => U.SkipNoHistoryCopies = b);
         Toggle(p, "Keep all clipboard formats (app-specific data)",
             "Also stores the private formats apps put next to text and images (for example a design tool's own object format), " +
