@@ -55,8 +55,10 @@ import Testing
         #expect(try matches(try ASV.str(p, "accountId"), AccountSyncIds.newAccountId()))
 
         for k in try ASV.arr(file, "isKnownName") {
-            #expect(AccountSyncFolderNames.isKnownName(dir: try ASV.str(k, "dir"), name: try ASV.str(k, "name")) == (try ASV.bool(k, "known")),
-                    "\(try ASV.str(k, "dir"))/\(try ASV.str(k, "name"))")
+            let dir = try ASV.str(k, "dir")
+            let name = try ASV.str(k, "name")
+            let known = try ASV.bool(k, "known")
+            #expect(AccountSyncFolderNames.isKnownName(dir: dir, name: name) == known, "\(dir)/\(name)")
         }
         for d in try ASV.arr(file, "isDeviceId") {
             #expect(AccountSyncFolderNames.isDeviceId(try ASV.str(d, "value")) == (try ASV.bool(d, "valid")))

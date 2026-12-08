@@ -89,7 +89,10 @@ func asCheckState(_ st: AccountSyncRosterState, _ e: [String: Any], _ label: Str
         #expect(j.name == (try ASV.str(ex, "name")))
         #expect(j.nonce == (try ASV.hex(ex, "nonce")))
         #expect(j.createdAt == (try ASV.int(ex, "createdAt")))
-        #expect(j.dik == (try fx.dikPub("D")) && j.dek == (try fx.dekPub("D")))
+        let dikD = try fx.dikPub("D")
+        let dekD = try fx.dekPub("D")
+        #expect(j.dik == dikD)
+        #expect(j.dek == dekD)
         #expect(j.canonicalJSON() == req.body, "byte-exact join body")
 
         let sc = try ASV.obj(file, "safetyCode")

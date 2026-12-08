@@ -83,7 +83,9 @@ import Testing
                                                  createdAtMs: 1_796_644_800_000, maxBucketBytes: maxBucket,
                                                  sign: { try AccountSyncP256.sign(signer, $0) })
             }
-            #expect(outcome == (try ASV.str(c, "expect")), "\(try ASV.str(c, "id"))")
+            let expected = try ASV.str(c, "expect")
+            let caseId = try ASV.str(c, "id")
+            #expect(outcome == expected, "\(caseId)")
         }
     }
 
@@ -121,7 +123,10 @@ import Testing
         let cases = try ASV.arr(file, "joinCases")
         #expect(cases.count == 9)
         for c in cases {
-            #expect(try Self.joinOutcome(c) == (try ASV.str(c, "expect")), "\(try ASV.str(c, "id"))")
+            let outcome = try Self.joinOutcome(c)
+            let expected = try ASV.str(c, "expect")
+            let caseId = try ASV.str(c, "id")
+            #expect(outcome == expected, "\(caseId)")
         }
     }
 
@@ -131,13 +136,18 @@ import Testing
         #expect(cases.count == 10)
         for c in cases {
             let id = try ASV.str(c, "id")
-            let expected = Self.stricterThanCSharp[id] ?? (try ASV.str(c, "expect"))
+            let csharpExpected = try ASV.str(c, "expect")
+            let expected = Self.stricterThanCSharp[id] ?? csharpExpected
             #expect(try Self.joinOutcome(c) == expected, "\(id)")
         }
         // never more lenient: every probe C# rejects is rejected here too
         for c in cases {
             let csharp = try ASV.str(c, "expect")
-            if !csharp.hasPrefix("OK") { #expect(!(try Self.joinOutcome(c)).hasPrefix("OK"), "\(try ASV.str(c, "id"))") }
+            if !csharp.hasPrefix("OK") {
+                let outcome = try Self.joinOutcome(c)
+                let caseId = try ASV.str(c, "id")
+                #expect(!outcome.hasPrefix("OK"), "\(caseId)")
+            }
         }
     }
 
@@ -173,7 +183,9 @@ import Testing
             let outcome = ASV.outcome {
                 _ = try AccountSyncRecoveryBox.open(recoveryKey: try ASV.hex(c, "recoveryKey"), accountId: try ASV.str(c, "account"), box: try ASV.hex(c, "box"))
             }
-            #expect(outcome == (try ASV.str(c, "expect")), "\(try ASV.str(c, "id"))")
+            let expected = try ASV.str(c, "expect")
+            let caseId = try ASV.str(c, "id")
+            #expect(outcome == expected, "\(caseId)")
         }
     }
 

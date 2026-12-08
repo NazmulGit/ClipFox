@@ -46,7 +46,9 @@ import Testing
             let prk = AccountSyncKDF.extract(salt: salt, ikm: ikm)
             #expect(prk == (try ASV.hex(h, "prk")))
             let okm = AccountSyncKDF.expand(prk: prk, info: info, length: Int(try ASV.int(h, "length")))
-            #expect(okm == (try ASV.hex(h, "okm")), "\(try ASV.str(h, "infoText"))")
+            let expectedOkm = try ASV.hex(h, "okm")
+            let infoText = try ASV.str(h, "infoText")
+            #expect(okm == expectedOkm, "\(infoText)")
             if salt.isEmpty, let purpose = (try ASV.str(h, "infoText")).components(separatedBy: "ClipFox sync v1 ").last {
                 #expect(AccountSyncKDF.derive(ikm, purpose: purpose, length: okm.count) == okm)
             }

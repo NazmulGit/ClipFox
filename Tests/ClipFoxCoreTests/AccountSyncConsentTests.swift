@@ -19,11 +19,13 @@ import Testing
         // turning on needs a real mode
         var t = AccountSyncSettings()
         #expect(throws: AccountSyncError("MODE_REQUIRED")) { try t.turnOn(.off, now: ASV.clock) }
-        #expect(!t.setMode(.automatic), "no mode without consent")
+        let modeWithoutConsent = t.setMode(.automatic)
+        #expect(!modeWithoutConsent, "no mode without consent")
         #expect(t.mode == .off)
         try t.turnOn(.manualOnly, now: ASV.clock)
         #expect(t.isOn && t.consent?.version == AccountSyncSettings.currentConsentVersion && t.consent?.acceptedAt == ASV.clock)
-        #expect(t.setMode(.automatic))
+        let modeWithConsent = t.setMode(.automatic)
+        #expect(modeWithConsent)
         t.turnOff()
         #expect(!t.isOn && t.consent != nil, "consent history is kept")
     }
