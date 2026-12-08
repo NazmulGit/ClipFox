@@ -559,6 +559,16 @@ public sealed class ClipStore : IDisposable
         return (IReadOnlyList<(string Type, int Size)>)list;
     });
 
+    /// Distinct stored type names that start with `prefix` (type names are plaintext, also for locked clips).
+    public IReadOnlyList<string> TypesWithPrefix(string prefix) => Locked(() =>
+    {
+        var list = new List<string>();
+        using var r = _db.Query("SELECT DISTINCT strClipBoardFormat FROM Data WHERE substr(strClipBoardFormat, 1, ?) = ? ORDER BY strClipBoardFormat",
+            (long)prefix.Length, prefix);
+        while (r.Read()) list.Add(SqliteDb.Text(r, 0));
+        return (IReadOnlyList<string>)list;
+    });
+
     public byte[]? Data(long clipId, string type) => Locked(() =>
     {
         using var r = _db.Query("SELECT ooData, encrypted FROM Data WHERE lParentID = ? AND strClipBoardFormat = ? ORDER BY lID LIMIT 1", clipId, type);

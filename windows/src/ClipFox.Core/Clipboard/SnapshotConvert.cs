@@ -131,7 +131,9 @@ public static class SnapshotConvert
         if (maxBytes <= 0) return true;
         long total = formats.Sum(f => (long)f.Data.Length);
         if (total <= maxBytes) return true;
-        var droppable = formats.Where(f => ClipTypes.IsLocalOnly(f.Type)).OrderByDescending(f => f.Data.Length)
+        // The virtual-file cache marker is never dropped: without it the sweep would delete the files the clip points to.
+        var droppable = formats.Where(f => ClipTypes.IsLocalOnly(f.Type) && !f.Type.StartsWith(ClipTypes.VirtualFileCachePrefix, StringComparison.Ordinal))
+            .OrderByDescending(f => f.Data.Length)
             .Concat(formats.Where(f => f.Type is ClipTypes.Rtf or ClipTypes.Html).OrderByDescending(f => f.Data.Length)).ToList();
         foreach (var extra in droppable)
         {

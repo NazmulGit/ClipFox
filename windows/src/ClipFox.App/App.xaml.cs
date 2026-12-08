@@ -80,6 +80,9 @@ public partial class App : Application
         _popup = new QuickPasteWindow();
         _tray = new TrayIcon();
         AppServices.Store.Changed += (_, _) => Dispatcher.BeginInvoke(StickyNotes.OnStoreChanged, DispatcherPriority.Background);
+        // Deleted clips release their cached virtual files: one bounded sweep 30 s after the last change.
+        _vfSweep.Tick += (_, _) => { _vfSweep.Stop(); ClipboardMonitor.SweepVirtualFiles(); };
+        AppServices.Store.Changed += (_, _) => Dispatcher.BeginInvoke(() => { _vfSweep.Stop(); _vfSweep.Start(); });
         AppServices.Vault.Changed += () => Dispatcher.BeginInvoke(StickyNotes.OnVaultChanged);
         AppServices.SettingsChanged += OnSettingsChanged;
 
@@ -255,8 +258,11 @@ public partial class App : Application
         ThemeManager.Apply();
     }
 
+    private readonly DispatcherTimer _vfSweep = new() { Interval = TimeSpan.FromSeconds(30) };
+
     private static void RunRetention()
     {
+        ClipboardMonitor.SweepVirtualFiles();
         var (max, days) = AppServices.Settings.Retention;
         if (max is null && days is null) return;
         Task.Run(() =>

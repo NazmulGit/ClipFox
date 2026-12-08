@@ -190,6 +190,12 @@ internal sealed class ClipboardMonitor : IDisposable
                 SkipNoHistory = ui.SkipNoHistoryCopies,
                 KeepAllFormats = s.KeepAllFormats,
                 ExcludedFormats = s.ExcludedFormatList,
+                ReadVirtualFiles = s.CaptureVirtualFiles,
+                VirtualCache = s.CaptureVirtualFiles ? VirtualFiles : null,
+                VirtualLimits = new VirtualFileLimits
+                {
+                    PerFileBytes = maxBytes > 0 ? Math.Min(maxBytes, new VirtualFileLimits().PerFileBytes) : new VirtualFileLimits().PerFileBytes,
+                },
                 Patient = true,
                 Note = n =>
                 {
@@ -355,8 +361,27 @@ internal sealed class ClipboardMonitor : IDisposable
     public static string Describe(string? text, IReadOnlyList<string>? files, (int W, int H)? imageSize, int maxChars) =>
         SnapshotConvert.Describe(text, files, imageSize, maxChars);
 
+    /// <summary>ClipFox's cache of copied virtual files (%LOCALAPPDATA%\ClipFox\VirtualFiles).</summary>
+    internal static readonly VirtualFileCache VirtualFiles = new(Paths.VirtualFilesDir);
+
+    /// <summary>Removes cache folders no clip references any more (bounded; off the UI thread).</summary>
+    internal static void SweepVirtualFiles()
+    {
+        if (!System.IO.Directory.Exists(VirtualFiles.Root)) return;
+        Task.Run(() =>
+        {
+            try
+            {
+                int n = VirtualFiles.Sweep(AppServices.Store, DateTimeOffset.UtcNow);
+                if (n > 0) Log.Info($"Virtual-file cache: removed {n} unused folders");
+            }
+            catch (Exception ex) { Log.Error("Virtual-file cache sweep failed", ex); }
+        });
+    }
+
     private static void RunRetention()
     {
+        SweepVirtualFiles();
         var (max, days) = AppServices.Settings.Retention;
         if (max is null && days is null) return;
         Task.Run(() =>

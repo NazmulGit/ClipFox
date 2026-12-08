@@ -86,6 +86,9 @@ internal sealed class ReadOptions : ClipboardReadOptions
     /// </summary>
     public bool Patient;
     public int OpenBudgetMs = 3000;
+    /// <summary>Virtual files (opt-in, <see cref="ClipboardReadOptions.ReadVirtualFiles"/>): where FileContents are copied and the caps.</summary>
+    public VirtualFileCache? VirtualCache;
+    public VirtualFileLimits? VirtualLimits;
 
     public ReadOptions() { AnsiEncoding = SystemAnsi.Value; }
 
@@ -228,7 +231,106 @@ internal static class ClipboardIO
         // Metafile-only copy: render the EMF to pixels (GDI) after the clipboard is closed; Core decided the size.
         if (snap is not null && snap.EnhMetafile is not null && snap.IgnoreReason is null)
             MetafileCapture.AddRendering(snap, RenderEnhMetafile, o.Note);
+        // Virtual files (opt-in): copy FileContents into ClipFox's capped cache through OLE, after the clipboard is closed.
+        if (snap is not null && snap.VirtualFiles is { Count: > 0 } && snap.Files is null && snap.IgnoreReason is null
+            && o.VirtualCache is { } cache)
+        {
+            if (Native.GetClipboardSequenceNumber() != snap.Sequence)
+                o.Note?.Invoke("virtual files: the clipboard changed before the contents were read; not copied");
+            else
+                using (var reader = OleVirtualFileReader.Open(o.Note))
+                    if (reader is not null) cache.Materialize(snap, reader, o.VirtualLimits ?? new VirtualFileLimits(), o.Note);
+        }
         return snap;
+    }
+
+    /// <summary>
+    /// FileContents through the OLE clipboard (OleGetClipboard → IDataObject.GetData with lindex = item, TYMED_HGLOBAL or
+    /// TYMED_ISTREAM; TYMED_ISTORAGE is not supported). Every read is capped at <c>cap + 1</c> bytes, and all reads of one
+    /// copy share a time budget: a slow source (phone, network share, mail server) cannot stall capture for long.
+    /// </summary>
+    private sealed class OleVirtualFileReader : IVirtualFileContents, IDisposable
+    {
+        public static readonly TimeSpan Budget = TimeSpan.FromSeconds(20);
+        private static readonly Lazy<uint> FileContentsId = new(() => Native.RegisterClipboardFormat(ClipboardFormatIds.FileContents));
+        private readonly ComTypes.IDataObject _data;
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+
+        private OleVirtualFileReader(ComTypes.IDataObject data) => _data = data;
+
+        public static OleVirtualFileReader? Open(Action<string>? note)
+        {
+            try
+            {
+                Native.OleInitialize(IntPtr.Zero);
+                if (Native.OleGetClipboard(out var data) == 0 && data is not null) return new OleVirtualFileReader(data);
+                note?.Invoke("virtual files: OleGetClipboard failed");
+            }
+            catch (Exception ex) { note?.Invoke($"virtual files: OLE clipboard unavailable ({ex.GetType().Name})"); }
+            return null;
+        }
+
+        public byte[]? Read(int index, long cap, out bool oversize)
+        {
+            oversize = false;
+            if (_clock.Elapsed > Budget) throw new TimeoutException("virtual-file time budget used up");
+            var fe = new ComTypes.FORMATETC
+            {
+                cfFormat = unchecked((short)FileContentsId.Value), dwAspect = ComTypes.DVASPECT.DVASPECT_CONTENT, lindex = index,
+                tymed = ComTypes.TYMED.TYMED_HGLOBAL | ComTypes.TYMED.TYMED_ISTREAM,
+            };
+            _data.GetData(ref fe, out var medium);
+            try
+            {
+                if (medium.tymed == ComTypes.TYMED.TYMED_HGLOBAL && medium.unionmember != IntPtr.Zero)
+                {
+                    long size = (long)(ulong)Native.GlobalSize(medium.unionmember);
+                    if (size > cap) { oversize = true; return null; }
+                    if (size <= 0) return [];
+                    var p = Native.GlobalLock(medium.unionmember);
+                    if (p == IntPtr.Zero) return null;
+                    try { var b = new byte[size]; Marshal.Copy(p, b, 0, (int)size); return b; }
+                    finally { Native.GlobalUnlock(medium.unionmember); }
+                }
+                if (medium.tymed == ComTypes.TYMED.TYMED_ISTREAM && medium.unionmember != IntPtr.Zero
+                    && Marshal.GetObjectForIUnknown(medium.unionmember) is ComTypes.IStream stream)
+                {
+                    try { return ReadStream(stream, cap, out oversize); }
+                    finally { Marshal.ReleaseComObject(stream); }
+                }
+                return null;
+            }
+            finally { Native.ReleaseStgMedium(ref medium); }
+        }
+
+        /// <summary>Reads from the stream's current position until the end, stopping at <paramref name="cap"/> + 1 bytes.</summary>
+        private byte[]? ReadStream(ComTypes.IStream stream, long cap, out bool oversize)
+        {
+            oversize = false;
+            using var ms = new System.IO.MemoryStream();
+            var chunk = new byte[1 << 20];
+            var readPtr = Marshal.AllocHGlobal(sizeof(int));
+            try
+            {
+                while (true)
+                {
+                    if (_clock.Elapsed > Budget) throw new TimeoutException("virtual-file time budget used up");
+                    long want = Math.Min(chunk.Length, cap + 1 - ms.Length);
+                    stream.Read(chunk, (int)want, readPtr);
+                    int n = Marshal.ReadInt32(readPtr);
+                    if (n <= 0) break;
+                    ms.Write(chunk, 0, n);
+                    if (ms.Length > cap) { oversize = true; return null; }
+                }
+            }
+            finally { Marshal.FreeHGlobal(readPtr); }
+            return ms.ToArray();
+        }
+
+        public void Dispose()
+        {
+            try { Marshal.ReleaseComObject(_data); } catch { }
+        }
     }
 
     /// <summary>

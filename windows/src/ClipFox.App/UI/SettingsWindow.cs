@@ -520,6 +520,13 @@ internal sealed class SettingsWindow : Window
             S.KeepAllFormats, b => S.KeepAllFormats = b);
         Text(p, "Never keep these formats", "Format names, separated with ;  Wildcards * and ? work. Used by \"Keep all clipboard formats\".",
             S.ExcludedFormats, v => S.ExcludedFormats = v.Trim());
+        Toggle(p, "Copy virtual files (mail attachments, files inside zip folders)",
+            "Some apps copy files that exist only inside the app (an attachment in a mail program, an item in a zip folder " +
+            "opened in Explorer). With this on, ClipFox copies them into its own folder (%LOCALAPPDATA%\\ClipFox\\VirtualFiles) so " +
+            "the clip can be pasted later as files. Up to 64 files, 64 MB each, 256 MB per clip and 1 GB in total; reading stops " +
+            "after 20 seconds. The copies are deleted when their clip is deleted or expires, and are never synced. Off by default, " +
+            "because reading from a slow source (a phone, a network share, a mail server) can delay capture.",
+            S.CaptureVirtualFiles, b => S.CaptureVirtualFiles = b);
 
         Section(p, "Data");
         ActionButton(p, "Data folder", Paths.DataDir, "Open", () => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.DataDir }, UseShellExecute = false }));
