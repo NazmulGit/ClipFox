@@ -144,17 +144,58 @@ jobs:
           Pop-Location
 
   macos:
-    name: macOS (Swift tests, sync compatibility)
+    name: macOS (Swift tests, sync compatibility, release build, package smoke)
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      # Smoke-package version only; tag builds are released by scripts/release.sh, not by CI.
+      SMOKE_VERSION: '2.1.0'
+      SMOKE_BUILD: '99'
     steps:
       - uses: actions/checkout@v4
 
       - name: Swift version
-        run: swift --version
+        run: |
+          swift --version
+          xcodebuild -version || true
+          sw_vers
 
       - name: Swift tests
         run: swift test
 
       - name: Cross-platform sync compatibility (Swift reads the C#-produced fixture)
         run: windows/scripts/verify-sync-compat.sh
+
+      - name: Release build (app target)
+        run: swift build -c release --product ClipFox
+
+      - name: Package smoke (ad-hoc signed app + dmg, no notarization)
+        run: |
+          set -euo pipefail
+          scripts/build_app.sh "$SMOKE_VERSION" "$SMOKE_BUILD"
+          codesign --verify --deep --strict --verbose=2 dist/ClipFox.app
+          codesign -dv dist/ClipFox.app 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier|CodeDirectory)'
+          plutil -extract CFBundleShortVersionString raw dist/ClipFox.app/Contents/Info.plist | grep -qx "$SMOKE_VERSION"
+          plutil -extract CFBundleVersion raw dist/ClipFox.app/Contents/Info.plist | grep -qx "$SMOKE_BUILD"
+          # hdiutil create on hosted runners sometimes fails with "Resource busy"; retry the dmg step only.
+          ok=0
+          for attempt in 1 2 3; do
+            if scripts/make_dmg.sh "$SMOKE_VERSION"; then ok=1; break; fi
+            echo "make_dmg.sh attempt $attempt failed; retrying"; sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "make_dmg.sh failed 3 times" >&2; exit 1; }
+          dmg="dist/ClipFox-$SMOKE_VERSION-universal.dmg"
+          hdiutil verify "$dmg"
+          (cd dist && shasum -a 256 -c "ClipFox-$SMOKE_VERSION-universal.dmg.sha256")
+          ls -l dist
+
+      - name: Upload dmg (non-tag runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipFox-${{ env.SMOKE_VERSION }}-macos-smoke
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/ClipFox-*-universal.dmg
+            dist/ClipFox-*-universal.dmg.sha256
