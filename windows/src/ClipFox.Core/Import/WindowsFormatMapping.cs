@@ -6,7 +6,7 @@ using System.Text;
 
 namespace ClipFox.Core;
 
-internal enum SourceFormatKind { Skip, UnicodeText, AnsiText, Rtf, Html, PngLegacy, PngMime, DibV5, Dib, Jpeg, Gif, Tiff }
+internal enum SourceFormatKind { Skip, UnicodeText, AnsiText, Rtf, Html, PngLegacy, PngMime, DibV5, Dib, Jpeg, Gif, Tiff, HDrop }
 
 /// Converted formats of one clip, plus what the description needs.
 internal sealed class ConvertedFormats
@@ -42,6 +42,7 @@ internal static class WindowsFormatMapping
             case "JFIF" or "image/jpeg": return (SourceFormatKind.Jpeg, null);
             case "GIF" or "image/gif": return (SourceFormatKind.Gif, null);
             case "CF_TIFF" or "TIFF" or "image/tiff": return (SourceFormatKind.Tiff, null);
+            case "CF_HDROP": return (SourceFormatKind.HDrop, null);
         }
         if (name.StartsWith("CF_", StringComparison.Ordinal) && WinFormats.StandardId(name) is null)
             return (SourceFormatKind.Skip, ImportSkipReasons.UnsupportedFormat);
@@ -53,7 +54,7 @@ internal static class WindowsFormatMapping
     internal static ConvertedFormats Convert(IReadOnlyList<ClipFormat> formats, ImportOptions o, Action<string> skip, CancellationToken ct = default)
     {
         string? text = null, ansi = null;
-        byte[]? rtf = null, html = null, png = null;
+        byte[]? rtf = null, html = null, png = null, drop = null;
         var images = new SortedDictionary<SourceFormatKind, byte[]>();   // first of each image kind, in decoder-chain order
         foreach (var f in formats)
         {
@@ -69,6 +70,7 @@ internal static class WindowsFormatMapping
                     else skip(ImportSkipReasons.Redundant);
                     break;
                 case SourceFormatKind.PngLegacy: if (png is null) png = f.Data; else skip(ImportSkipReasons.Redundant); break;
+                case SourceFormatKind.HDrop: if (drop is null) drop = f.Data; else skip(ImportSkipReasons.Redundant); break;
                 default: if (!images.TryAdd(kind, f.Data)) skip(ImportSkipReasons.Redundant); break;
             }
         }
@@ -100,7 +102,33 @@ internal static class WindowsFormatMapping
                 break;
             }
         }
+        if (drop is not null)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ConvertFileList(drop) is { } files)
+            {
+                r.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(files.Urls)));
+                r.Files = files.Paths;
+                r.UsesNewMapping = true;
+            }
+            else skip(ImportSkipReasons.MalformedFileList);
+        }
         return r;
+    }
+
+    /// CF_HDROP bytes (DROPFILES + double-NUL-terminated paths; an ANSI list is read as Windows-1252, the source PC's code
+    /// page being unknown) -> newline-joined file:// URLs. PATH STRINGS ONLY: the listed files are never opened, stat'ed or
+    /// probed. Null when the header is invalid, the list is empty, reaches DropFiles.MaxEntries (it may have been cut),
+    /// contains a control character, or has no absolute path.
+    internal static (string Urls, List<string> Paths)? ConvertFileList(byte[] data)
+    {
+        var list = DropFiles.Parse(data);
+        if (list is null || list.Count == 0 || list.Count >= DropFiles.MaxEntries) return null;
+        foreach (var path in list)
+            foreach (var c in path)
+                if (c < 0x20 || c == 0x7F) return null;
+        var urls = FileUrls.Join(list);
+        return urls.Length == 0 ? null : (urls, list);
     }
 
     private static void Repeat(Action<string> s, string reason, int count)
