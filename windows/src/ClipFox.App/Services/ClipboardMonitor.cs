@@ -188,6 +188,8 @@ internal sealed class ClipboardMonitor : IDisposable
                 MaxTotalBytes = maxBytes,
                 ReadRich = ui.KeepRichFormats,
                 SkipNoHistory = ui.SkipNoHistoryCopies,
+                KeepAllFormats = s.KeepAllFormats,
+                ExcludedFormats = s.ExcludedFormatList,
                 Patient = true,
                 Note = n =>
                 {

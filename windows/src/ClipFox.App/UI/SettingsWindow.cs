@@ -512,6 +512,14 @@ internal sealed class SettingsWindow : Window
             "Skips copies whose app sets CanIncludeInClipboardHistory = 0, as Windows clipboard history (Win+V) does. Password managers " +
             "also mark their copies with ExcludeClipboardContentFromMonitorProcessing, which ClipFox always honours.",
             U.SkipNoHistoryCopies, b => U.SkipNoHistoryCopies = b);
+        Toggle(p, "Keep all clipboard formats (app-specific data)",
+            "Also stores the private formats apps put next to text and images (for example a design tool's own object format), " +
+            "byte for byte, and puts them back when you paste with Original formatting. Up to 32 formats, 16 MB each, 32 MB per " +
+            "clip. These formats stay on this PC: they are never synced. Privacy markers, password-manager formats and " +
+            "drag-and-drop state are never kept. Off by default.",
+            S.KeepAllFormats, b => S.KeepAllFormats = b);
+        Text(p, "Never keep these formats", "Format names, separated with ;  Wildcards * and ? work. Used by \"Keep all clipboard formats\".",
+            S.ExcludedFormats, v => S.ExcludedFormats = v.Trim());
 
         Section(p, "Data");
         ActionButton(p, "Data folder", Paths.DataDir, "Open", () => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.DataDir }, UseShellExecute = false }));
