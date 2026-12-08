@@ -1,0 +1,9 @@
+{
+  "bodyJson": "{\"kind\":\"clip\",\"clip\":{\"contentHash\":\"b1ace032b0be3cfa8fca698154387a6d50fcb7b47ef1a7a7b1196ec24cfd3f44\",\"date\":1764000000,\"lastPasteDate\":1764000000,\"description\":\"CF-SYNTH-TEXT-0900 fixture Gr\\u00FC\\u00DFe \\uD83E\\uDD8A\",\"quickPasteText\":\"\",\"neverAutoDelete\":false,\"stickyTop\":false,\"stickyLast\":false,\"formats\":[{\"type\":\"public.utf8-plain-text\",\"base64\":\"Q0YtU1lOVEgtVEVYVC0wOTAwIGZpeHR1cmUgR3LDvMOfZSDwn6aK\"}]},\"group\":\"Fixture group\",\"sensitive\":false,\"origin\":\"00000000-0000-4000-8000-000000000002\",\"target\":null,\"deletedItem\":null,\"deletedHash\":null,\"rosterSeq\":7,\"rosterHead\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"knownEpoch\":3}",
+  "createdAtMs": "1765108800000",
+  "epoch": "3",
+  "itemId": "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f0",
+  "sender": "00000000-0000-4000-8000-000000000002",
+  "senderDik": "042b8f7067f1199151a4eeeb121cc4228bebcc38d12a08bf767c3a86e29a2501b573006b7192610bf5d8552377255c82ce32890d0fcb8526605c43070d73c5938a",
+  "srk": "d10b97547cb3388cfd8d73588e607a8e36360f09c22138078f3c67123841f1d9"
+}

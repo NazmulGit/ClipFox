@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- QA-ONLY same-app copy/paste harness (CF-QA1b). Touches the REAL clipboard: it refuses to run unless it is on a
+       GitHub Actions Windows runner. Not part of ClipFox.slnx; synthetic data only; no network code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The app under test (its internal PasteService / ClipboardIO / ClipboardMonitor are reached by reflection so the same file
+         runs against v2.0.2 and the candidate). -->
+    <ProjectReference Include="..\..\src\ClipFox.App\ClipFox.App.csproj" />
+    <ProjectReference Include="..\..\src\ClipFox.Core\ClipFox.Core.csproj" />
+  </ItemGroup>
+
+</Project>

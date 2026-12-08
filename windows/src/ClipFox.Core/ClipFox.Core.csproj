@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ClipFox.Core.Tests" />
+    <!-- test-only folder-relay peer (two-process tests): uses the internal BeforeRenameHook -->
+    <InternalsVisibleTo Include="ClipFox.SyncPeer" />
   </ItemGroup>
 
 </Project>

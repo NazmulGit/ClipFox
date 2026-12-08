@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ClipFox.Core\ClipFox.Core.csproj" />
+    <!-- Build order only: the folder-relay process tests start this peer as separate OS processes from its own output folder. -->
+    <ProjectReference Include="..\ClipFox.SyncPeer\ClipFox.SyncPeer.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

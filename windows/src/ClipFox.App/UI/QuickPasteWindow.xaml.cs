@@ -658,6 +658,21 @@ public partial class QuickPasteWindow : Window
         await ClipActions.Paste(ids, format, transform, target);
     }
 
+    /// <summary>Special Paste ▸ Stitch Images: the selected clips (selection order) as one image.</summary>
+    private async Task PasteStitchedSelected(StitchDirection dir)
+    {
+        var ids = List.SelectedItems.OfType<ClipRow>().Where(r => !r.IsGroup).OrderBy(r => _rows.IndexOf(r)).Select(r => r.Id).ToList();
+        if (ids.Count == 0) return;
+        if (ids.Any(id => Store.Clip(id)?.IsLocked == true) && Store.VaultKey is null)
+        {
+            using var _ = AppServices.SuppressPopupAutoHide();
+            if (!await AppServices.Vault.RequestUnlockAsync("paste a locked note", this)) return;
+        }
+        var target = _target;
+        HidePopup(restoreFocus: false);
+        await ClipActions.PasteStitched(ids, dir, target);
+    }
+
     private async Task CopySelected(PasteFormat format, TextTransform? transform = null)
     {
         var ids = SelectedIds();
@@ -807,6 +822,9 @@ public partial class QuickPasteWindow : Window
             var tr = t;
             special.Items.Add(Item(TextTransforms.Title(tr), () => PasteSelected(PasteFormat.PlainText, tr)));
         }
+        special.Items.Add(new Separator());
+        special.Items.Add(Item("Stitch Images Side by Side", () => PasteStitchedSelected(StitchDirection.Horizontal)));
+        special.Items.Add(Item("Stitch Images Top to Bottom", () => PasteStitchedSelected(StitchDirection.Vertical)));
         menu.Items.Add(special);
         menu.Items.Add(new Separator());
 

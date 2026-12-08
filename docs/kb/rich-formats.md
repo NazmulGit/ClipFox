@@ -128,3 +128,192 @@ With several clips selected, one file is written per clip into a chosen folder. 
 - **Hostile input**: malformed HTML, unterminated tags, comments and entities, deep nesting and private-use
   sentinel characters are covered by tests (`HTMLToMarkdownTests`). Every tokenizer loop always advances.
 - SQL is unchanged: formats are stored through `ClipStore` with bound parameters.
+
+## Windows: clipboard formats (`windows/src/ClipFox.Core/Clipboard`, `ClipFox.App/Services/ClipboardIO.cs`)
+
+What ClipFox for Windows reads from one copy is decided in Core by `ClipboardSnapshotReader.ReadOpen`, over the
+`IClipboardSource` interface. The app implements it on the real Win32 clipboard (`ClipboardIO.Win32Source`). Tests
+implement it in memory with synthetic data (`FakeClipboard`, `ClipboardFormatTests`), so no test reads the user's
+clipboard.
+
+| Clipboard format | Stored as | Pasted back as (Original) |
+|---|---|---|
+| `CF_UNICODETEXT` (Windows synthesizes it from `CF_TEXT` / `CF_OEMTEXT` + `CF_LOCALE`) | `public.utf8-plain-text`, cut at the first NUL | `CF_UNICODETEXT` (Windows derives `CF_TEXT`, `CF_OEMTEXT`, `CF_LOCALE`) |
+| `Rich Text Format` | `public.rtf`, trailing NULs trimmed | `Rich Text Format` |
+| `HTML Format` (CF_HTML) | `public.html`: the fragment only. Offsets are UTF-8 bytes. Some apps write character counts, which are wrong. Offsets are treated as wrong when they point before or into the first `<!--StartFragment-->`, past the last `<!--EndFragment-->`, inside a UTF-8 sequence, or leave non-whitespace before a marker; then the outer markers are used. Otherwise the offsets win, even when the fragment itself contains marker comments | `HTML Format`, re-wrapped with a correct header |
+| `PNG` / `image/png` (also through an OLE stream) | `public.png` | `PNG` + `CF_DIBV5` + `CF_DIB` |
+| `CF_DIBV5` / `CF_DIB` / `CF_BITMAP` (+ `CF_PALETTE`) | `public.png`; undecodable DIB → raw `com.clipfox.dib` | PNG set above; raw DIB → `CF_DIB` unchanged |
+| `JFIF` / `image/jpeg` | `public.png` (raw `public.jpeg` if undecodable) | PNG set |
+| `GIF` / `image/gif` / `CF_TIFF` / `TIFF` / `image/tiff` (new; only used when no PNG/DIB/JPEG decodes) | `public.png`, first frame (raw `com.compuserve.gif` / `public.tiff` if undecodable) | PNG set |
+| `CF_HDROP` (wide or ANSI; files and folders, UNC, long and `\\?\` paths) | `public.file-url`: `\n`-joined `file://` URLs (RFC 8089) | `CF_HDROP` (wide) |
+| `Rich Text Format Without Objects` / `RichEdit Text and Objects` (RichEdit names) | `public.rtf`, only when `Rich Text Format` is absent. Precedence: `Rich Text Format` > `Without Objects` > `Text and Objects`; a variant is used only when it starts with `{\rtf` | `Rich Text Format` |
+| `HTML Format` header `SourceURL:` and the HTML around the fragment | `com.clipfox.winmeta.html-context` (JSON, version 1). Stored only when there is a SourceURL or a non-default wrapper; context over 256 KiB keeps the URL only | `HTML Format` with the same `SourceURL:` and surrounding HTML (Original paste of one clip) |
+| `Preferred DropEffect` next to `CF_HDROP` | `com.clipfox.winmeta.drop-effect`, only for a cut (DROPEFFECT_MOVE without COPY). A copy stores nothing, so ordinary file clips keep the 2.0.2 bytes | `Preferred DropEffect` with the stored value; `1` (copy) when nothing was stored. A multi-paste is a cut only when every clip was cut |
+| `Shell IDList Array` when no `CF_HDROP` is offered | `public.file-url` for the items that have a file-system path (`SHGetPathFromIDListEx`; at most 1000 items, 64 KiB per item list) | `CF_HDROP` |
+| `CF_ENHMETAFILE` when nothing else is recorded (Office text copies stay text) | `public.png` rendered by GDI (white background; size from the EMF header; at most 8192 pixels per side and 16 megapixels) + raw `com.clipfox.winmeta.emf` when it is at most 8 MiB | PNG set; the raw EMF as `CF_ENHMETAFILE` (Original only) |
+| `FileGroupDescriptorW` + `FileContents` (virtual files: mail attachments, items in a zip folder). **Opt-in**, off by default | Contents copied to `%LOCALAPPDATA%\ClipFox\VirtualFiles\<id>`; `public.file-url` of the copies + `com.clipfox.winmeta.vfcache.<id>` | `CF_HDROP` of the cached files |
+| Registered app formats (a design tool's own object, …). **Opt-in** "Keep all clipboard formats", off by default | `com.clipfox.win.<name>`, byte for byte. Name encoding: `A-Z a-z 0-9 . -` kept, every other UTF-16 unit (including `_`) as `_XXXX` hex | The same registered name (Original only) |
+
+Type names starting with `com.clipfox.win.` or `com.clipfox.winmeta.` are **local-only** (`ClipTypes.IsLocalOnly`):
+sync never sends them and drops them when merging snapshots from other devices, and the maximum clip size drops them
+first. ClipFox for Windows has no `.clipfox` export and no Friends sharing, so sync is the only place that has to
+filter them; clips without these types produce exactly the sync data they produced in 2.0.2 (tested).
+
+**Caps and defaults**
+- Keep all clipboard formats (off): at most 32 formats, 16 MiB each, 32 MiB per clip, never more than the maximum
+  clip size. Never kept: the formats ClipFox already reads, privacy markers (`ExcludeClipboardContentFromMonitorProcessing`,
+  `Clipboard Viewer Ignore`, `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`), `ClipFoxInternal`, names
+  of other clipboard managers' private formats, drag-and-drop state (`Preferred DropEffect`, `Shell IDList Array`,
+  `FileContents`, …), formats whose name suggests secrets (password, token, …), formats that are not memory (HGLOBAL)
+  handles, and the names in "Never keep these formats" (`*` / `?` wildcards).
+- Copy virtual files (off): at most 64 files, 64 MiB per file (or the maximum clip size), 256 MiB per clip and 1 GiB
+  for the whole cache. All reads of one copy share a 20-second budget. Names from the source app are sanitised:
+  no `..`, drive or UNC prefixes, characters Windows forbids, device names (`CON`, `NUL`, `COM1`, … get a `_`
+  prefix); segments are cut to 120 characters (extension kept) and 8 levels; equal names become `name (2).ext`.
+  Off by default because reading a stream from another app (a phone, a network share, a mail server) can block for a
+  long time, and because this path was compiled and reviewed but not run against a real clipboard during development.
+- Copy file contents (off, Settings › Advanced): copied local text files (UTF-8, or UTF-8/UTF-16 with a byte-order
+  mark, no NUL) also become the clip's text; one copied image file also becomes its image. At most 16 files, 4 MiB of
+  text, 32 MiB per image, 64 MiB in total and the maximum clip size. Only fixed and RAM drives are read; UNC, network,
+  removable and relative paths never.
+
+**Virtual-file cache.** The cache folder `%LOCALAPPDATA%\ClipFox\VirtualFiles` holds one folder per clip, named by a
+random id that the clip carries in its `com.clipfox.winmeta.vfcache.<id>` type (type names stay plain text in locked
+notes, so locked clips keep their files). A bounded sweep (at most 256 folders per run) deletes folders that no clip
+references and that are older than 10 minutes: at startup, with every retention run, and 30 seconds after the history
+changes (delete, expiry, clear). The maximum clip size never drops the cache marker.
+
+**Paste formats on Windows.** Original multi-paste of clips with HTML or RTF writes one `HTML Format` (all fragments,
+separator as `<br>` / `&#9;` / escaped text, correct offsets) and one RTF document (font and colour tables merged and
+references renumbered, `\binN` data untouched, the first document's style sheet kept, other header groups dropped,
+one trailing `\par` per part removed, separator as `\par` / `\tab`). Plain-text clips in the selection are converted;
+an RTF part that is not a well-formed document is written from its plain text; above 64 MiB only plain text is
+pasted. The separator and "reverse order" settings apply to all three. Special Paste › Stitch Images Side by Side /
+Top to Bottom puts the selected images into one PNG in selection order (first image left / on top, aligned top / left,
+transparent background), at most 16384 pixels per side and 64 megapixels; otherwise a message says how large the
+result would be.
+
+Image chain order: PNG → CF_DIBV5 → CF_DIB → JPEG → GIF/TIFF → CF_BITMAP. The first one that certainly decodes
+stops the chain.
+
+### Never recorded
+These are checked before any content is read, so the data never enters ClipFox's memory:
+- ClipFox's own writes (`ClipFoxInternal`). This prevents copy loops: a paste from ClipFox is not captured again.
+- `ExcludeClipboardContentFromMonitorProcessing` (password managers).
+- `Clipboard Viewer Ignore`.
+
+`CanIncludeInClipboardHistory` = 0 ("don't show in clipboard history") is recorded by default, because many ordinary
+apps set it on everyday copies. Windows clipboard history (Win+V) and some other clipboard managers skip these copies;
+Settings › Advanced › "Skip copies that apps keep out of Windows clipboard history" does the same. `CanUploadToCloudClipboard`
+= 0 only keeps the clip out of cloud sync. Locked notes are written with all three markers.
+
+### File lists
+- **Paths → URLs** (`FileUrls.FromPath`):
+  - Every byte outside the RFC 3986 unreserved / sub-delims set (plus `:` `@` `/` `[` `]`) is UTF-8
+    percent-encoded with upper-case hex. `%` is always encoded, so a file named `%E6%97%A5.txt` keeps its name.
+  - Ordinary paths produce exactly the bytes 2.0.2 wrote with `System.Uri`. A test checks 2000 generated paths. So
+    duplicate detection and sync see the same data after an upgrade.
+  - `\\?\C:\…` and `\\?\UNC\server\…` are written without the prefix. A URL can't carry the prefix, and 2.0.2
+    dropped these copies entirely.
+  - Relative paths are left out, with a diagnostics note.
+- **URLs → paths** (`FileUrls.ToPath`) accepts:
+  - `file:///C:/…`, `file://localhost/C:/…`, `file:/C:/…`, `file:///C|/…`, `file://server/share/…` and `file:////server/share/…`;
+  - Mac `file:///Users/…` URLs, which come back as POSIX paths.
+
+  Query and fragment are ignored. Invalid UTF-8 escapes reject that line only.
+- **ANSI lists** (`fWide` = 0) are decoded with the system ANSI code page (`GetACP`), with Windows-1252 as fallback.
+- **Size**: same cap as text: 64 MiB, or the user's maximum clip size. A larger list is reported as "larger than
+  the maximum clip size" and isn't stored. Every listed path is kept, up to 1 000 000 entries. There is no silent
+  truncation, so a paste gives back exactly the files that were copied.
+
+### Not captured on Windows
+- `Shell IDList Array` items without a file-system path (Control Panel items, virtual folders). Diagnostics show
+  "Shell IDList Array: none of the N items has a file-system path".
+- Virtual files and registered app formats while their opt-in settings are off.
+- `TYMED_ISTORAGE` virtual files (only HGLOBAL and IStream contents are read).
+- Old-style metafiles (`CF_METAFILEPICT`) and handles that are not memory (bitmaps other than `CF_BITMAP`, palettes,
+  GDI objects) as custom formats.
+
+A copy made only of these is logged in Clipboard diagnostics as "no format ClipFox records".
+
+### Rollback
+**Clipboard parity (this release, CF-I0).** No table, column or index is added and the database stays at
+`PRAGMA user_version` 2, so ClipFox 2.0.0, 2.0.1 and 2.0.2 open a database written by this version (tested with
+synthetic 2.0.x databases). The account-sync preview in the same release adds three additive `Main` columns, also at
+`user_version` 2 (see `account-sync.md`, "Schema change and rollback"); the upgrade tests pin exactly that schema.
+After a rollback:
+- Rows of type `com.clipfox.win.*` and `com.clipfox.winmeta.*` are ignored by the old paste code and deleted with
+  their clip. The other formats of those clips (text, RTF, HTML, PNG, file URLs) paste as before.
+- Files in `%LOCALAPPDATA%\ClipFox\VirtualFiles` stay on disk, because 2.0.x does not sweep them. They can be
+  deleted by hand; the clips that point to them then paste file paths that no longer exist.
+- The new settings (`KeepAllFormats`, `ExcludedFormats`, `CaptureVirtualFiles`, `CopyFileContents`) are unknown to
+  2.0.x and ignored; a settings file without them loads with every option off.
+- New clips with an HTML source page or a cut flag have a different CRC from the same copy made in 2.0.2, so one
+  duplicate can appear right after an upgrade or rollback.
+- To roll back the code, revert the CF-I0 commits (each topic is one commit; the read-loop commit is a pure move).
+
+**File lists and image formats (CF-P0-2).** These changes add no table, column, setting or stored type. Rolling
+back to 2.0.2 needs no data migration:
+- Clips recorded from GIF/TIFF are ordinary `public.png`.
+- File URLs are standard `file://` URLs that 2.0.2 reads too. After a rollback, 2.0.2 again drops new `\\?\` copies
+  and again mis-stores newly copied names that look percent-encoded. Clips stored by this version stay readable, and
+  2.0.2 decodes their `%25` escapes correctly.
+- To roll back the code, revert the branch commits. The Core seam commit is a pure refactor, so the fix commit can
+  be reverted on its own.
+
+## Windows: importing another clipboard manager's history (D02, `windows/src/ClipFox.Core/Import`)
+
+Settings › General › "Import from Ditto…" imports the SQLite history database of Ditto (GPL-3.0, like ClipFox). The
+importer uses only facts about that file: table and column names (`Main`, `Data`, `lParentID`, `strClipBoardFormat`,
+`ooData`, …), the clipboard format NAMES stored per row (`CF_*` for standard formats, otherwise the registered name)
+and the fact that each blob holds the raw clipboard bytes of that format. Blob layouts come from Microsoft's
+documentation (BITMAPINFOHEADER / BITMAPV5HEADER, DROPFILES) and are parsed by ClipFox's own code (`DibCodec`,
+`DropFiles`, `FileUrls`). No Ditto code, SQL, strings or assets are used. The older Access file `DittoDB.mdb` can't
+be imported and is refused with a message.
+
+| Stored format name | Imported as | Notes |
+|---|---|---|
+| `CF_UNICODETEXT`, else `CF_TEXT` | `public.utf8-plain-text` | unchanged since 2.0 |
+| `Rich Text Format` | `public.rtf` | unchanged |
+| `HTML Format` | `public.html` (fragment) | unchanged |
+| `PNG` | `public.png` as stored | unchanged; other images of the row are not used |
+| `CF_DIBV5`, else `CF_DIB` | `public.png` (`DibCodec`) | new. Header size checked first: wider/taller than 30 000 px or more than 50 M pixels = `image-too-large`; malformed or truncated = `undecodable-image`; BI_PNG unwrapped (the embedded PNG's own IHDR size is checked too); BI_JPEG kept as `public.jpeg`. Raw DIB bytes are never stored |
+| `image/png`; `JFIF` / `image/jpeg`; `GIF` / `image/gif`; `CF_TIFF` / `TIFF` / `image/tiff` | `public.png`; `public.jpeg`; `com.compuserve.gif`; `public.tiff` as stored | new; only with the right file signature (for `image/png` also an IHDR size within the same limits), and only when no image above was used (chain PNG → DIBV5 → DIB → JPEG → GIF → TIFF) |
+| `CF_HDROP` | `public.file-url` (`\n`-joined `file://` URLs) | new. **Path list only**: the listed files are never opened, checked or copied. ANSI lists are read as Windows-1252 (the source PC's code page is unknown). Lists stored larger than 8 MiB are skipped unread (`blob-too-large`). Refused (`malformed-file-list`): bad DROPFILES offsets, empty lists, lists that reach 1 000 000 entries, paths longer than 32 767 characters or with control characters, lists without an absolute path. A clip without a description gets one from its first 512 file names |
+| Registered app formats and `CF_SYLK`, `CF_DIF`, `CF_PENDATA`, `CF_RIFF`, `CF_WAVE` | `com.clipfox.win.<name>` byte for byte | new, **opt-in** (`ImportOptions.KeepCustomFormats`, default off: `custom-format-disabled`). Same rules as "Keep all clipboard formats": never other managers' internal formats (names starting with `Ditto`), privacy / password-manager markers, drag-and-drop state, formats ClipFox already reads, the user's excluded patterns (`excluded-format`); 16 MiB per format, 32 formats and 32 MiB per clip (`custom-cap`). **Local-only**: never synced or sent (same filter as capture) |
+| `CF_ENHMETAFILE`, `CF_METAFILEPICT`, `CF_BITMAP`, `CF_PALETTE`, `CF_OEMTEXT`, `CF_LOCALE`, `CF_DSP*`, `CF_OWNERDISPLAY`, other `CF_*` | not imported (`unsupported-format`) | GDI handles or data with no documented stored layout; text comes from the Unicode/ANSI text |
+
+**Safety.** The chosen file is opened read-only and nothing is created or changed beside it: the header is read
+first (SQLite only; `.mdb` refused); a WAL-mode database is opened with SQLite's `immutable` flag when it has no
+`-wal` / `-shm` files and refused while it has them (a plain read-only open would create them); a database locked by
+another program is refused after at most 2 seconds ("close the other clipboard manager and try again"). Only tables
+`Main` and `Data` (rowid tables with the expected columns) are read, with fixed SELECTs. Damaged, empty, non-SQLite
+and unrelated databases are refused with a fixed message that contains no clip content and no path. Each row is read
+and converted on its own; a malformed row is counted and skipped. Defaults (`ImportOptions`): 100 000 clips, 10 000
+groups, 64 MiB per format, 128 MiB per clip, 1 GiB per run, 32 format rows per clip, 50 M pixels per image. The
+import can be cancelled between rows; clips already imported stay. Stored description, quick-paste and group-name
+values larger than 1 MiB are not loaded (the description is then derived from the clip's formats, the quick-paste
+text is empty, the group name is empty); format names are read only as short TEXT and blob sizes only for BLOBs, so
+an oversized TEXT value is never read into memory. Extra format rows beyond the per-clip limit are only counted. A
+WAL-mode file is opened through a `file:` URI built from the plain path (`\?\` prefixes removed; UNC paths as
+`file:////server/share/...`); UNC paths were not tested against a real share.
+
+**Summary.** `ImportSummary` counts imported clips, created groups, duplicates and skipped clips per reason
+(`no-usable-format`, `locked-clip`, `undecodable-image`, `image-too-large`, `blob-too-large`, `malformed-file-list`,
+`unsupported-format`, `custom-format-disabled`, `excluded-format`, `custom-cap`, `too-many-formats`, `redundant`,
+`malformed`, `row-cap`, `byte-cap`, `cancelled`, `source-busy`), plus skipped formats per reason. `ToUserMessage()`
+contains only counts and reason names (no clip text, paths, file names or format names). The importer writes no log.
+
+**Provenance and duplicates.** Every imported clip has the source app `Ditto (imported)`
+(`HistoryImport.ImportedSourceApp`); the original date, last-paste date, "never delete" flag and quick-paste text are
+kept. At top level a clip that is already present is bumped, not added again (CRC, as for capture). Inside groups,
+clips with the new formats (images from DIB/image types, file lists, custom formats) are matched by CRC too, so a
+second import adds nothing. Limitation: legacy text / RTF / HTML / PNG clips inside groups are re-imported on a second
+run, as before 2.1.0.
+
+**Privacy.** Only the path the user picked is opened; there is no scan of other folders and no network access. The
+history file's content never appears in logs, errors or the summary.
+
+**Rollback.** The import only adds clips; no table, column, setting or stored type is added (custom formats use the
+existing `com.clipfox.win.*` types). To undo an import, delete the clips whose source app is `Ditto (imported)`.
+Older versions open the database unchanged.

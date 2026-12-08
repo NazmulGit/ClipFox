@@ -1,0 +1,53 @@
+name: QA1b same-app paste (synthetic)
+
+# QA-ONLY workflow (CF-QA1b). Runs only on the throwaway branches ci/dec08-qa1b-*. Never on main, tags or releases.
+on:
+  push:
+    branches: ['ci/dec08-qa1b-*']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  paste:
+    name: Same-app paste (${{ github.ref_name }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Identify
+        run: |
+          "HEAD=$(git rev-parse HEAD)"
+          "PasteBuilder in Core: $(Test-Path windows/src/ClipFox.Core/Clipboard/PasteBuilder.cs)"
+          (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List | Out-String)
+
+      - name: Build harness (and the app under test)
+        run: dotnet build windows/tests/ClipFox.PasteQa/ClipFox.PasteQa.csproj -c Release
+
+      - name: Same-app copy/paste (text, Unicode, HTML, RTF, PNG, file list, custom format)
+        run: |
+          New-Item -ItemType Directory -Force qa-out | Out-Null
+          $dll = Get-ChildItem windows/tests/ClipFox.PasteQa/bin/Release -Recurse -Filter ClipFox.PasteQa.dll | Select-Object -First 1
+          dotnet $dll.FullName --label "${{ github.ref_name }}" --out qa-out/paste-results.json 2>&1 | Tee-Object qa-out/paste-console.log
+          "harness exit code: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw "harness exit $LASTEXITCODE" }
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paste-results-${{ github.sha }}
+          path: qa-out
+          if-no-files-found: warn

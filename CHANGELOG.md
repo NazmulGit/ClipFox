@@ -3,6 +3,94 @@
 All notable changes to ClipFox are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Added/Fixed (Windows Ditto import)
+- **Images** copied as `CF_DIB` / `CF_DIBV5` in a Ditto history are imported as PNG (before, such clips were
+  skipped). JPEG, GIF and TIFF clips are kept when their data has the right signature. Oversized or malformed image
+  headers are skipped before any decoding.
+- **File lists** (`CF_HDROP`) are imported as file references. Only the list of paths is stored; the listed files
+  are not opened or copied. Lists stored larger than 8 MiB are skipped.
+- **Custom app formats** can be imported (option, off by default). They follow the "Keep all clipboard formats" rules
+  and stay on this PC (never synced).
+- **Safer open**: the history file is opened read-only and no file is created next to it (also for WAL-mode
+  databases); locked, damaged or non-Ditto files are refused with a clear message; limits on rows, sizes and images;
+  one bad row no longer stops the import; the import can be cancelled.
+- **Summary**: imported, already present and skipped counts per reason, without clip content. Imported clips carry
+  the source app `Ditto (imported)`, so an import can be undone by deleting those clips.
+- Clips with images, file lists or custom formats are not imported twice, also inside groups. Text / RTF / HTML / PNG
+  clips inside groups are still imported again on a second run, as before.
+- Build warning CS8600 in `FileUrls.ToPath` fixed (no behaviour change).
+
+### Fixed (Windows)
+- **File copies**:
+  - Copies whose paths use the extended-length form (`\\?\C:\...`, `\\?\UNC\...`) are recorded; before, the whole
+    copy was dropped.
+  - A file whose name looks percent-encoded (e.g. `%E6%97%A5.txt`) pastes back with its real name.
+  - `file://localhost/` URLs paste as local paths.
+  - ANSI file lists use the system code page.
+  - File lists larger than 4 MiB (about 20 000 files) are recorded, and lists over 10 000 files are no longer cut
+    short. A list over the maximum clip size is reported as too large.
+- **HTML copies** from apps that write character offsets in the CF_HTML header keep their exact fragment.
+- **GIF / TIFF images**: copies offered only as GIF or TIFF (`GIF`, `image/gif`, `CF_TIFF`, `TIFF`, `image/tiff`)
+  are recorded as images.
+- **Tests**: the clipboard read logic moved behind a testable interface. 62 new tests use an in-memory clipboard with
+  synthetic data. No database, settings or sync change.
+
+### Added (Windows clipboard parity)
+- **RichEdit RTF** (`Rich Text Format Without Objects`, `RichEdit Text and Objects`) is recorded as RTF.
+- **HTML source**: the `SourceURL` and the HTML around a copied fragment are kept and written back by Original paste.
+- **Cut files** keep their cut flag (`Preferred DropEffect`); pasting them in Explorer moves them again. Copy stays
+  the default.
+- **Shell IDList Array** copies with file-system items are recorded as files; others get a clear diagnostic.
+- **Metafile-only copies** (`CF_ENHMETAFILE`) are rendered to PNG; the raw EMF (up to 8 MiB) is written back by
+  Original paste.
+- **Original multi-paste** of HTML / RTF clips writes one HTML fragment and one valid RTF document, with the
+  separator and reverse-order settings.
+- **Special Paste › Stitch Images** Side by Side / Top to Bottom (up to 16384 pixels per side).
+- **Opt-in settings** (Settings › Advanced, all off by default):
+  - "Keep all clipboard formats": registered app formats, byte for byte, written back under the same name.
+  - "Copy virtual files": mail attachments and zip items, copied into a capped cache that is cleaned up with
+    their clips.
+  - "Copy file contents": a copied text file also becomes text; one image file also becomes an image.
+
+  These formats stay on this PC and are never synced.
+- **Clipboard contention**: the open / retry loop moved to Core with busy counters (tested with a virtual clock).
+
+### Added (Windows, preview — not shippable; no server exists)
+- Account sync core (`ClipFox.Core.AccountSync`, opt-in, default **off**): clean-room HPKE (RFC 9180, P-256 /
+  HKDF-SHA256 / AES-256-GCM), CFIT v1 item envelope, signed hash-chained device roster with fork / rollback / withheld
+  entry detection, device approval by safety code or QR, revocation with key rotation and optional "Re-encrypt
+  history", recovery key, outbound filter with hard exclusions and a sensitive-content detector, retention limits.
+  See `docs/kb/account-sync.md`.
+- In-memory test / demo adapters (fake sign-in, in-process relay, fake clock); no network code.
+- Settings › Sync › "Account sync (preview)" demo, hidden unless `"AccountSyncPreview": true` is set in
+  `app-settings.json`; labelled "Demo mode: no server, nothing leaves this PC".
+- Tests for design cases T-C1…T-C4, T-A1…T-A6, T-R1…T-R3, T-S1…T-S3, T-M1…T-M3, T-Q1, T-H1, T-L1, T-P1, T-U1.
+- Account sync **folder relay** (Windows only): a real transport between Windows PCs through a folder the user
+  picks (Google Drive, OneDrive, Dropbox, iCloud Drive, Box or a LAN/NAS share). Only ciphertext files go into
+  `ClipFox Account Sync`, in per-device append-only directories with immutable roster files. Writes are atomic,
+  reads are capped, and the engine stops at "possible tampering" on a forked roster. No server, no sign-in, no
+  network code. Keys are DPAPI-protected and engine state lives in `%LOCALAPPDATA%\ClipFox\account-sync`, never in
+  the shared folder. macOS is not implemented; phones are not built (Paste/Share only). See `docs/kb/account-sync.md`.
+- Settings › Sync › "Account sync (preview)": a carrier selector ("Demo (in-memory, nothing leaves this PC)" or "My
+  own folder … – ciphertext only"), folder picker with detected cloud folders, consent naming the folder, "Sync is
+  OFF" banner, device approval by typed safety code, Deny / Revoke, caps, retention and sensitive exclusions. It is
+  still behind the preview flag, and the folder mode uses a separate preview clip store.
+- Tests: 28 in-process folder-relay tests, 14 two-process tests (each device step is a separate process of the
+  test-only `ClipFox.SyncPeer`) and 11 settings-logic tests; leak / layout scan of the folder after each test.
+
+### Changed (Windows)
+- Settings › Advanced: the option that skips copies marked "don't show in clipboard history" has a clearer label and
+  help text. The default (recorded) is unchanged.
+- The history database gets three additive columns (`NoCloud`, `SyncState`, `SyncItemId`); `user_version` stays 2,
+  so 2.0.x builds keep opening it. Copies marked "don't upload to cloud clipboard" (`CanUploadToCloudClipboard = 0`)
+  are still recorded and are now marked `NoCloud`, which account sync never sends. Folder sync (`.dmsync`) is unchanged.
+
+### Mobile = Paste/Share only
+- Phones do not let apps watch the clipboard. A future ClipFox for iPhone / Android adds clips with Paste or Share
+  and copies a synced clip only when it is tapped (remote / sensitive flags, local-only with expiry). No mobile app
+  exists yet.
+
 ## [2.0.2] - 2026-11-29
 ### Fixed (Windows)
 - Copies are never dropped when another clipboard manager is reading at the same time (wait up to 3 s, retry

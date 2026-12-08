@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- TEST-ONLY console peer for the folder-relay two-process tests (FolderRelayProcessTests). Each run is one simulated
+       device process with its own private directory (SQLite clip store, key file, engine state) and its own clock offset;
+       it shares only the chosen folder. Synthetic data only; it never touches the real clipboard and has no network code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ClipFox.Core\ClipFox.Core.csproj" />
+  </ItemGroup>
+
+</Project>
