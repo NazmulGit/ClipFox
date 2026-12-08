@@ -114,3 +114,53 @@ Honest limits: anyone who has the passphrase and the folder can read all synced 
 * `Settings.resetToDefaults()` does not know `Settings.syncKeys`; if "Reset settings" should reset sync, also remove those keys (but keep `syncDeviceID`).
 * Concrete extras beyond `SyncServicing` (used by the tab): `SyncService.hasPassphrase`, `setPassphrase(_:)`, `removePassphrase()`, `devices`, `lastMessage`, `restore(from:passphrase:completion:)`,
   and `Notification.Name.syncStatusChanged`.
+
+## Account sync on macOS/iOS
+
+"Account sync" (spec: `docs/kb/account-sync-protocol.md`, vectors: `docs/sync-vectors/`) is a second, separate sync
+feature. It does not change ClipFox Sync above: `SyncEngine.swift`, the `.dmsync` format and its folder are untouched,
+and the two never share files, keys or settings. The Swift core lives in `Sources/ClipFoxCore/AccountSync/`
+(CryptoKit + Foundation only, no AppKit/UIKit, no network code).
+
+* **Default OFF, explicit consent.** `AccountSyncSettings` starts in mode `off` with no consent record. "Turn on" records
+  the consent version and time, then a mode: `manualOnly` (only clips the user shares) or `automatic`. A consent record
+  for an older consent text counts as no consent (sync stays OFF until the user accepts again). While OFF the engine
+  creates no key, does not touch the relay folder, writes no file and scans no clip; every entry point checks this first.
+  The settings live in their own key (`accountSyncSettings.v1`), apart from every existing setting.
+* **Folder relay, no ClipFox server.** The relay is a folder the user picks: their own iCloud Drive / Google Drive /
+  OneDrive / Dropbox folder or a LAN share. ClipFox writes only under `<chosen>/ClipFox Account Sync/` (never inside a
+  `ClipFox Sync` folder). Every write is a temp file + fsync + create-exclusive link or rename; reads refuse links,
+  non-regular and over-size files. File names never carry content, app names or device names.
+* **Devices and approval.** The first device creates the account and a recovery key, which the user must save and type
+  back in part before anything is written. A new device joins only when an already trusted device approves it after
+  comparing the 24-digit safety code (or scanning the QR payload), or with the recovery key. Every change is an entry in a
+  signed, hash-chained device roster; a forged, rolled-back or forked roster stops sync with "possible tampering".
+* **Revocation and key rotation.** Removing a device writes a revoke entry and rotates the sync key: the new key is
+  wrapped only to the remaining devices (and the recovery key). A removed device keeps what it already received but
+  cannot read anything sent after its removal.
+* **End-to-end encryption.** Clips are sealed on the device (P-256 ECDSA signatures, HPKE key wraps, HKDF-SHA256,
+  AES-256-GCM, padded size buckets). The folder holds only ciphertext; the cloud provider sees file sizes and times.
+  Replays, unknown or revoked senders, bad signatures and tampered bytes are dropped and counted, never imported.
+* **Caps.** Per item 1 MiB text / 8 MiB images by default (hard cap 16 MiB); 2 000 items per account by default (hard
+  cap 5 000, oldest trimmed); retention 1, 7, 30 (default) or 90 days; 10 devices by default (hard cap 20); at most 3
+  pending join requests, each valid for 15 minutes.
+* **Sensitive entries are never shared silently.** Before anything is sealed: concealed / transient / password-manager
+  pasteboard markers (`PasteboardPolicy.skipMarkers`), locked clips and groups, copy buffers, "no cloud" clips, file
+  references and received clips are always excluded; an on-device detector (payment cards with Luhn, IBANs, private keys,
+  API tokens, JWTs, one-time codes; high-entropy strings opt-in) blocks automatic sharing and asks for confirmation on a
+  manual share. A receiver also drops marker formats. `ContentSafety.swift` has no sensitive-entry detector, so this
+  detector is new (`OutboundFilter.swift`); its result is a kind only, never logged with content.
+* **Selective sharing.** Manual mode shares only the chosen clip ("Send to my devices", optionally to one device).
+  Automatic mode also needs the clip type, source app and group to be selected (text and links on; rich text, images and
+  groups off by default; terminals, password managers and banking apps excluded by default).
+* **iOS: foreground only.** The same core is meant for iOS, but iOS sync runs only while the app is open in the
+  foreground. No background sync and no background clipboard capture is promised. Note: the `ClipFoxCore` package target
+  currently declares macOS only, and other files in it (for example `ContentSafety.swift`, which uses `XMLDocument`) are
+  macOS-only, so an iOS build needs its own target that includes `AccountSync/`.
+* **Not part of this release.** Hosted sign-in and a hosted relay are not part of this release. Nothing here was tested
+  on a physical device. The CF-SM1 Swift code was written and desk-checked on a host without a Swift toolchain; the macOS
+  CI job is the first place it compiles and its tests run. Cross-platform compatibility is claimed only as far as the
+  shared vectors in `docs/sync-vectors/` go (Windows C# generator); no other interoperability is claimed.
+* **Deliberately stricter than the C# reference** (allowed by the vectors README for probes): a join request with
+  duplicate JSON keys or a lowercase device id is rejected; a key wrap or item body with an unknown version, a format
+  without `type`/`base64`, or a null required clip string is rejected.
