@@ -97,19 +97,9 @@ internal sealed class ReadOptions : ClipboardReadOptions
     });
 }
 
-/// <summary>Content to put on the clipboard.</summary>
-internal sealed class ClipboardPayload
+/// <summary>Content to put on the clipboard (fields and the format list are defined in ClipFox.Core: PastePayload / ClipboardWritePlan).</summary>
+internal sealed class ClipboardPayload : PastePayload
 {
-    public string? Text;
-    public byte[]? Rtf;
-    public string? HtmlFragment;
-    public byte[]? Image;           // PNG (or any decodable image; converted)
-    /// <summary>Raw CF_DIB bytes of an image no decoder could read (ClipTypes.RawDib); written back unchanged.</summary>
-    public byte[]? RawDib;
-    public IReadOnlyList<string>? Files;
-    /// <summary>Locked notes: also tell other clipboard managers / Windows history not to record this.</summary>
-    public bool Concealed;
-    public bool IsEmpty => Text is null && Rtf is null && HtmlFragment is null && Image is null && RawDib is null && (Files is null || Files.Count == 0);
 }
 
 /// <summary>Raw Win32 clipboard access with retries (other apps often hold the clipboard for a few ms).</summary>
@@ -269,6 +259,14 @@ internal static class ClipboardIO
             var dib = ReadBitmapAsDib(cap, snap, note);
             if (dib is not null) return new("CF_BITMAP", ImageKind.Dib, dib);
             return ReadBitmapWithGdiPlus(note) is { } png ? new("CF_BITMAP (GDI+)", ImageKind.Png, png) : null;
+        }
+
+        public string? FormatName(uint format)
+        {
+            if (format < 0xC000) return null;
+            var sb = new StringBuilder(256);
+            int n = Native.GetClipboardFormatName(format, sb, sb.Capacity);
+            return n > 0 ? sb.ToString(0, n) : null;
         }
     }
 
@@ -482,50 +480,49 @@ internal static class ClipboardIO
     /// Replaces the clipboard with <paramref name="payload"/>, tagged with the ClipFoxInternal marker so our own
     /// monitor ignores it. Must be called on a thread that owns <paramref name="hwnd"/> (the UI thread).
     /// </summary>
-    public static bool Write(IntPtr hwnd, ClipboardPayload payload)
+    public static bool Write(IntPtr hwnd, PastePayload payload)
     {
-        // Build every buffer before opening the clipboard: keep the open window as short as possible.
-        var items = new List<(uint Format, byte[] Data)>();
-        if (payload.Text is not null) items.Add((Native.CF_UNICODETEXT, Utf16Z(payload.Text)));
-        if (payload.Rtf is { Length: > 0 }) items.Add((ClipFormats.Rtf, WithNul(payload.Rtf)));
-        if (payload.HtmlFragment is not null) items.Add((ClipFormats.Html, WithNul(ClipFox.Core.CfHtml.WrapBytes(payload.HtmlFragment))));
-        if (payload.Image is { Length: > 0 })
+        // Build every buffer before opening the clipboard: keep the open window as short as possible. The format list
+        // (order, NULs, markers, custom formats, Preferred DropEffect) is decided in Core.
+        var items = ClipboardWritePlan.Build(payload, name => Native.RegisterClipboardFormat(name), image =>
         {
-            var png = ImageConvert.ToPng(payload.Image);
-            if (png is not null) items.Add((ClipFormats.Png, png));
-            var (dib, v5) = ImageConvert.ToDibs(png ?? payload.Image);
-            if (v5 is not null) items.Add((Native.CF_DIBV5, v5));
-            if (dib is not null) items.Add((Native.CF_DIB, dib));
-        }
-        else if (payload.RawDib is { Length: > 0 })
-        {
-            // An image no decoder could read at capture time: give it back exactly as the source app provided it.
-            items.Add((Native.CF_DIB, payload.RawDib));
-        }
-        if (payload.Files is { Count: > 0 }) items.Add((Native.CF_HDROP, BuildDropFiles(payload.Files)));
-        items.Add((ClipFormats.Marker, new byte[] { 1, 0, 0, 0 }));
-        if (payload.Concealed)
-        {
-            items.Add((ClipFormats.ExcludeFromMonitor, new byte[] { 1, 0, 0, 0 }));
-            items.Add((ClipFormats.CanIncludeInHistory, new byte[] { 0, 0, 0, 0 }));
-            items.Add((ClipFormats.CanUploadToCloud, new byte[] { 0, 0, 0, 0 }));
-        }
+            var png = ImageConvert.ToPng(image);
+            var (dib, v5) = ImageConvert.ToDibs(png ?? image);
+            return (png, v5, dib);
+        });
 
         if (!TryOpen(hwnd)) return false;
         try
         {
             if (!Native.EmptyClipboard()) return false;
             bool any = false;
-            foreach (var (format, data) in items)
+            foreach (var item in items)
             {
-                var h = ToHGlobal(data);
-                if (h == IntPtr.Zero) continue;
-                if (Native.SetClipboardData(format, h) == IntPtr.Zero) Native.GlobalFree(h); // ownership not transferred
-                else if (format != ClipFormats.Marker) any = true;
+                bool set = item.Kind == ClipboardWriteKind.EnhMetafile ? SetEnhMetafile(item.Data) : SetHGlobal(item.Format, item.Data);
+                if (set && item.Format != ClipFormats.Marker) any = true;
             }
             return any;
         }
         finally { Native.CloseClipboard(); }
+    }
+
+    private static bool SetHGlobal(uint format, byte[] data)
+    {
+        var h = ToHGlobal(data);
+        if (h == IntPtr.Zero) return false;
+        if (Native.SetClipboardData(format, h) != IntPtr.Zero) return true;
+        Native.GlobalFree(h); // ownership not transferred
+        return false;
+    }
+
+    /// <summary>CF_ENHMETAFILE from EMF bits (SetEnhMetaFileBits); the clipboard owns the handle once set.</summary>
+    private static bool SetEnhMetafile(byte[] emf)
+    {
+        var h = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
+        if (h == IntPtr.Zero) return false;
+        if (Native.SetClipboardData(Native.CF_ENHMETAFILE, h) != IntPtr.Zero) return true;
+        Native.DeleteEnhMetaFile(h);
+        return false;
     }
 
     internal static IntPtr ToHGlobal(byte[] data)
@@ -539,20 +536,7 @@ internal static class ClipboardIO
         return h;
     }
 
-    internal static byte[] Utf16Z(string s)
-    {
-        var b = new byte[(s.Length + 1) * 2];
-        Encoding.Unicode.GetBytes(s, 0, s.Length, b, 0);
-        return b;
-    }
-
-    private static byte[] WithNul(byte[] b)
-    {
-        if (b.Length > 0 && b[^1] == 0) return b;
-        var r = new byte[b.Length + 1];
-        Buffer.BlockCopy(b, 0, r, 0, b.Length);
-        return r;
-    }
+    internal static byte[] Utf16Z(string s) => ClipboardWritePlan.Utf16Z(s);
 
     /// <summary>DROPFILES header (20 bytes, fWide = 1) + UTF-16 paths (see ClipFox.Core.DropFiles).</summary>
     public static byte[] BuildDropFiles(IReadOnlyList<string> files) => DropFiles.Build(files);

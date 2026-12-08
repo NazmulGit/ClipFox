@@ -252,22 +252,12 @@ internal sealed class ClipboardMonitor : IDisposable
                 }
             }
 
-            long total = built.Formats.Sum(f => (long)f.Data.Length);
-            if (maxBytes > 0 && total > maxBytes)
+            // Drop optional extras largest-first (Windows-only types, then RTF / HTML), then give up (as the Mac app).
+            if (!SnapshotConvert.FitToMaxSize(built.Formats, maxBytes))
             {
-                // Drop rich extras largest-first, then give up (as the Mac app).
-                foreach (var extra in built.Formats.Where(f => f.Type is ClipTypes.Rtf or ClipTypes.Html).OrderByDescending(f => f.Data.Length).ToList())
-                {
-                    built.Formats.Remove(extra);
-                    total -= extra.Data.Length;
-                    if (total <= maxBytes) break;
-                }
-                if (total > maxBytes)
-                {
-                    AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
-                    CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
-                    return;
-                }
+                AppServices.ShowMessage("Clip not saved: it is larger than the maximum clip size");
+                CaptureDiagnostics.Record(trigger, formatNames, "skipped: larger than the maximum clip size", Snapshot(notes));
+                return;
             }
 
             long parent = CaptureNextIntoGroup ?? ClipConstants.TopLevelParent;
@@ -344,96 +334,23 @@ internal sealed class ClipboardMonitor : IDisposable
     private static bool IsOwnProcess(string exeName) =>
         exeName.Length > 0 && string.Equals(exeName, System.IO.Path.GetFileName(Paths.ExePath), StringComparison.OrdinalIgnoreCase);
 
-    private sealed class Built
+    /// <summary>Snapshot → store formats + description (Core <see cref="SnapshotConvert"/>). Runs on the reader's STA
+    /// thread (image conversion through WIC / GDI+).</summary>
+    private static ConvertedClip Convert(ClipboardSnapshot snap, int descChars, Action<string>? note = null)
     {
-        public List<ClipFormat> Formats = new();
-        public string Description = "";
-        public string? Text;
-        public string? ImageDecoder;
-    }
-
-    /// <summary>Snapshot → store formats + description. Runs on the reader's STA thread (image conversion).</summary>
-    private static Built Convert(ClipboardSnapshot snap, int descChars, Action<string>? note = null)
-    {
-        var b = new Built();
-        (int W, int H)? imageSize = null;
-
-        if (!string.IsNullOrEmpty(snap.Text))
-        {
-            b.Text = snap.Text;
-            b.Formats.Add(new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(snap.Text)));
-        }
-        if (snap.Rtf is { Length: > 0 }) b.Formats.Add(new ClipFormat(ClipTypes.Rtf, snap.Rtf));
-        if (snap.HtmlCf is { Length: > 0 })
-        {
-            // Byte offsets in the CF_HTML header refer to the UTF-8 bytes, so extract from the raw buffer.
-            var fragment = CfHtml.ExtractFragment(snap.HtmlCf);
-            if (!string.IsNullOrEmpty(fragment))
-            {
-                b.Formats.Add(new ClipFormat(ClipTypes.Html, Encoding.UTF8.GetBytes(fragment)));
-                if (b.Text is null)
-                {
-                    // HTML-only content (some browsers/apps): derive text locally (no network, bounded converter).
-                    try
-                    {
-                        var md = HtmlToMarkdown.PlainText(fragment);
-                        if (!string.IsNullOrWhiteSpace(md))
-                        {
-                            b.Text = md;
-                            b.Formats.Insert(0, new ClipFormat(ClipTypes.PlainText, Encoding.UTF8.GetBytes(md)));
-                        }
-                    }
-                    catch { }
-                }
-            }
-        }
-        if (snap.Images.Count > 0)
+        var b = SnapshotConvert.Convert(snap, descChars, candidates =>
         {
             // Decoder chain: PNG → CF_DIBV5 → CF_DIB (managed, GDI+, WIC) → JPEG → CF_BITMAP; raw bytes as a last resort.
-            var image = ImageCapture.Decode(snap.Images);
-            foreach (var f in image.Failures) note?.Invoke(f);
-            if (image.Format is not null)
-            {
-                b.Formats.Add(image.Format);
-                imageSize = image.Size;
-                b.ImageDecoder = image.Decoder;
-                note?.Invoke($"image: {image.Decoder}{(image.Size is { } sz ? $", {sz.W}×{sz.H}" : "")}");
-                if (image.IsRaw) Log.Warn($"Clipboard image could not be decoded ({string.Join("; ", image.Failures)}); kept the raw data");
-            }
-        }
-
-        if (snap.Files is { Count: > 0 })
-        {
-            var urls = FileUrls.Join(snap.Files);
-            int converted = urls.Length == 0 ? 0 : urls.Count(c => c == '\n') + 1;
-            if (converted < snap.Files.Count) note?.Invoke($"files: {snap.Files.Count - converted} of {snap.Files.Count} paths are not absolute and were left out");
-            if (urls.Length > 0) b.Formats.Add(new ClipFormat(ClipTypes.FileUrl, Encoding.UTF8.GetBytes(urls)));
-        }
-
-        b.Description = Describe(b.Text, snap.Files, imageSize, descChars);
-        if (b.Description.Length == 0 && b.Formats.Any(f => f.Type is ClipTypes.Png or ClipTypes.Jpeg or ClipTypes.RawDib or ClipTypes.Gif or ClipTypes.Tiff)) b.Description = "Image";
-        if (b.Description.Length == 0 && b.Formats.Count > 0) b.Description = ClipTypes.DisplayName(b.Formats[0].Type);
+            var image = ImageCapture.Decode(candidates);
+            return new ImageDecodeResult(image.Format, image.Size, image.Decoder, image.IsRaw, image.Failures);
+        }, note);
+        if (b.ImageIsRaw) Log.Warn($"Clipboard image could not be decoded ({string.Join("; ", b.ImageFailures)}); kept the raw data");
         return b;
     }
 
-    /// <summary>Same rule as the Mac app: files → "Copied File(s) - a, b"; text → first N chars (leading whitespace dropped); image → "Image (W × H)".</summary>
-    public static string Describe(string? text, IReadOnlyList<string>? files, (int W, int H)? imageSize, int maxChars)
-    {
-        maxChars = Math.Max(maxChars, 20);
-        if (files is { Count: > 0 })
-        {
-            var names = files.Select(f => System.IO.Path.GetFileName(f.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : f);
-            var d = "Copied File(s) - " + string.Join(", ", names);
-            return d.Length > maxChars ? d[..maxChars] : d;
-        }
-        if (!string.IsNullOrEmpty(text))
-        {
-            var t = text.TrimStart();
-            if (t.Length > 0) return t.Length > maxChars ? t[..maxChars] : t;
-        }
-        if (imageSize is { } sz) return $"Image ({sz.W} × {sz.H})";
-        return "";
-    }
+    /// <summary>Same rule as the Mac app (Core <see cref="SnapshotConvert.Describe"/>).</summary>
+    public static string Describe(string? text, IReadOnlyList<string>? files, (int W, int H)? imageSize, int maxChars) =>
+        SnapshotConvert.Describe(text, files, imageSize, maxChars);
 
     private static void RunRetention()
     {

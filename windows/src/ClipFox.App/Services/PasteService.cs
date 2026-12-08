@@ -138,7 +138,7 @@ internal sealed class PasteService : IPasteService
         return true;
     }
 
-    private static void AfterUse(IReadOnlyList<long> ids, ClipboardPayload payload, bool pasted)
+    private static void AfterUse(IReadOnlyList<long> ids, PastePayload payload, bool pasted)
     {
         var s = AppServices.Settings;
         var ui = AppServices.Ui;
@@ -167,109 +167,29 @@ internal sealed class PasteService : IPasteService
 
     // ------------------------------------------------------------------ content conversion
 
-    private sealed class ClipData
+    /// <summary>WPF-backed RTF / HTML conversions for the Core paste builder.</summary>
+    private sealed class WpfRichText : IRichTextOps
     {
-        public string? Text, Html;
-        public byte[]? Rtf, Image, RawDib;
-        public List<string>? Files;
-        public bool Locked;
+        public static readonly WpfRichText Instance = new();
+        public string? RtfToPlainText(byte[] rtf) => RichText.RtfToPlainText(rtf);
+        public byte[] PlainTextToRtf(string text) => RichText.PlainTextToRtf(text);
+        public string PlainTextToHtml(string text) => RichText.PlainTextToHtml(text);
+        public string? RtfToMarkdown(byte[] rtf) => RichText.RtfToMarkdown(rtf);
     }
 
-    private static ClipData Load(long id)
+    private static PasteClip Load(long id)
     {
         var store = AppServices.Store;
-        var d = new ClipData { Locked = store.Clip(id)?.IsLocked == true };
-        foreach (var f in store.Formats(id))
-        {
-            switch (f.Type)
-            {
-                case ClipTypes.PlainText: d.Text ??= Encoding.UTF8.GetString(f.Data); break;
-                case ClipTypes.Utf16PlainText: d.Text ??= Encoding.Unicode.GetString(f.Data); break;
-                case ClipTypes.Rtf: d.Rtf ??= f.Data; break;
-                case ClipTypes.Html: d.Html ??= Encoding.UTF8.GetString(f.Data); break;
-                case ClipTypes.Png: d.Image = f.Data; break;                 // PNG wins over other image types
-                case ClipTypes.Jpeg or ClipTypes.Gif or ClipTypes.Tiff: d.Image ??= f.Data; break;
-                case ClipTypes.RawDib: d.RawDib ??= f.Data; break;          // undecodable image: CF_DIB back as is
-                case ClipTypes.FileUrl: d.Files ??= FileUrlsToPaths(Encoding.UTF8.GetString(f.Data)); break;
-            }
-        }
-        return d;
+        return PasteClip.Load(store.Formats(id), store.Clip(id)?.IsLocked == true);
     }
 
     public static List<string> FileUrlsToPaths(string joined) => FileUrls.Split(joined);
 
-    private static string? PlainOf(ClipData d)
+    /// <summary>Builds the clipboard payload for one or more clips in the requested format (Core <see cref="PasteBuilder"/>).</summary>
+    public static PastePayload? Build(IReadOnlyList<long> ids, PasteFormat format, TextTransform? transform)
     {
-        if (d.Text is not null) return d.Text;
-        if (d.Rtf is not null && RichText.RtfToPlainText(d.Rtf) is { } r) return r;
-        if (d.Html is not null) { try { return HtmlToMarkdown.PlainText(d.Html); } catch { } }
-        if (d.Files is { Count: > 0 }) return string.Join(Environment.NewLine, d.Files);
-        return null;
-    }
-
-    private static string? Converted(ClipData d, PasteFormat f) => f switch
-    {
-        PasteFormat.Markdown => d.Html is not null ? SafeMarkdown(d.Html) : d.Rtf is not null ? RichText.RtfToMarkdown(d.Rtf) ?? PlainOf(d) : PlainOf(d),
-        PasteFormat.HtmlSource => d.Html ?? (PlainOf(d) is { } t ? RichText.PlainTextToHtml(t) : null),
-        _ => PlainOf(d),
-    };
-
-    private static string? SafeMarkdown(string html)
-    {
-        try { return HtmlToMarkdown.Convert(html); } catch { return null; }
-    }
-
-    /// <summary>Builds the clipboard payload for one or more clips in the requested format.</summary>
-    public static ClipboardPayload? Build(IReadOnlyList<long> ids, PasteFormat format, TextTransform? transform)
-    {
-        var clips = ids.Select(Load).ToList();
-        bool concealed = clips.Any(c => c.Locked);
         var s = AppServices.Settings;
-
-        if (transform is { } t)
-        {
-            var parts = clips.Select(PlainOf).Where(x => x is not null).Select(x => TextTransforms.Apply(t, x!)).ToList();
-            if (parts.Count == 0) return null;
-            var text = parts.Count == 1 ? parts[0] : MultiPaste.Join(parts, s.MultiPasteSeparator, s.MultiPasteReverse);
-            return new ClipboardPayload { Text = text, Concealed = concealed };
-        }
-
-        if (clips.Count == 1)
-        {
-            var d = clips[0];
-            switch (format)
-            {
-                case PasteFormat.Original:
-                    return new ClipboardPayload
-                    {
-                        Text = d.Text ?? (d.Image is null && d.RawDib is null && d.Files is null ? PlainOf(d) : null),
-                        Rtf = d.Rtf, HtmlFragment = d.Html, Image = d.Image, RawDib = d.Image is null ? d.RawDib : null,
-                        Files = d.Files, Concealed = concealed,
-                    };
-                case PasteFormat.PlainText:
-                    return new ClipboardPayload { Text = PlainOf(d), Concealed = concealed };
-                case PasteFormat.RichText:
-                {
-                    var plain = PlainOf(d);
-                    var rtf = d.Rtf ?? (plain is not null ? RichText.PlainTextToRtf(plain) : null);
-                    return new ClipboardPayload { Text = plain, Rtf = rtf, Concealed = concealed };
-                }
-                default:
-                    return new ClipboardPayload { Text = Converted(d, format), Concealed = concealed };
-            }
-        }
-
-        // Multi-paste: file-only selections merge their files; everything else joins text.
-        if (format == PasteFormat.Original && clips.All(c => c.Files is { Count: > 0 } && c.Text is null))
-        {
-            var files = clips.SelectMany(c => c.Files!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            return new ClipboardPayload { Files = files, Concealed = concealed };
-        }
-        var texts = clips.Select(c => Converted(c, format)).Where(x => !string.IsNullOrEmpty(x)).Select(x => x!).ToList();
-        if (texts.Count == 0) return null;
-        var joined = MultiPaste.Join(texts, s.MultiPasteSeparator, s.MultiPasteReverse);
-        return format == PasteFormat.RichText
-            ? new ClipboardPayload { Text = joined, Rtf = RichText.PlainTextToRtf(joined), Concealed = concealed }
-            : new ClipboardPayload { Text = joined, Concealed = concealed };
+        return PasteBuilder.Build(ids.Select(Load).ToList(), format, transform,
+            new PasteBuildOptions { Separator = s.MultiPasteSeparator, Reverse = s.MultiPasteReverse, Rich = WpfRichText.Instance });
     }
 }

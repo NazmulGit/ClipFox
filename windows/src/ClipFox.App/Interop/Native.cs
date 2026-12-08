@@ -249,6 +249,19 @@ internal static class Native
     [DllImport("gdi32.dll")] public static extern IntPtr SelectPalette(IntPtr hdc, IntPtr hpal, bool bForceBackground);
     [DllImport("gdi32.dll")] public static extern uint RealizePalette(IntPtr hdc);
 
+    // ---------------------------------------------------------------- GDI: enhanced metafiles (CF_ENHMETAFILE)
+    // https://learn.microsoft.com/windows/win32/api/wingdi/nf-wingdi-getenhmetafilebits and SetEnhMetaFileBits / PlayEnhMetaFile.
+    [DllImport("gdi32.dll")] public static extern uint GetEnhMetaFileBits(IntPtr hEMF, uint nSize, byte[]? lpData);
+    [DllImport("gdi32.dll")] public static extern IntPtr SetEnhMetaFileBits(uint nSize, byte[] pb);
+    [DllImport("gdi32.dll")] public static extern bool DeleteEnhMetaFile(IntPtr hmf);
+    [DllImport("gdi32.dll")] public static extern bool PlayEnhMetaFile(IntPtr hdc, IntPtr hmf, ref RECT lprect);
+    /// <summary>pbmi: a BITMAPINFOHEADER (40 bytes); ppvBits receives the pixel pointer (owned by the section).</summary>
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr hdc, byte[] pbmi, uint usage, out IntPtr ppvBits, IntPtr hSection, uint offset);
+
+    // ---------------------------------------------------------------- Shell: "Shell IDList Array" items → paths
+    /// <summary>pidl: an absolute ITEMIDLIST in unmanaged memory; pszPath: MAX_PATH (or longer with SHGetPathFromIDListEx) buffer.</summary>
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool SHGetPathFromIDListEx(IntPtr pidl, StringBuilder pszPath, uint cchPath, uint uOpts);
+
     // ---------------------------------------------------------------- OLE clipboard (fallback reads, self-test writes)
     [DllImport("ole32.dll")] public static extern int OleInitialize(IntPtr pvReserved);
     [DllImport("ole32.dll")] public static extern int OleGetClipboard(out System.Runtime.InteropServices.ComTypes.IDataObject? ppDataObj);
