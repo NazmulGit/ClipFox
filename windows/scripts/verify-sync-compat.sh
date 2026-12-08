@@ -42,3 +42,21 @@ fi
 # The Swift fixture must of course also still decode with the Swift codec.
 "$build/harness" verify "$fixtures/mac-snapshot.dmsync" "$fixtures/mac-snapshot.json"
 echo "Sync format compatible: the macOS codec reads the Windows fixture."
+
+# Account sync (CF-SM1): the Swift folder relay reads and verifies the folder-relay tree written by the Windows (C#) client
+# (Tests/Fixtures/csharp-folder-relay, see its README). Reuses the debug build of the Swift tests step. The suite must
+# actually run and pass: a filter that matches nothing is treated as a failure.
+if [[ -d "$repo/Tests/Fixtures/csharp-folder-relay/chosen" ]]; then
+  echo "Account sync: Swift reads the C#-produced folder-relay fixture ..."
+  if ! out="$(cd "$repo" && swift test --filter AccountSyncCSharpFolderFixtureTests 2>&1)"; then
+    echo "$out"
+    echo "error: account-sync folder fixture check failed" >&2
+    exit 1
+  fi
+  grep -E "AccountSyncCSharpFolderFixtureTests|Test run with" <<<"$out" || true
+  grep -q "Suite AccountSyncCSharpFolderFixtureTests passed" <<<"$out" || {
+    echo "error: the account-sync folder fixture suite did not run" >&2
+    exit 1
+  }
+  echo "Account sync folder format compatible: the Swift relay reads and verifies the Windows fixture."
+fi

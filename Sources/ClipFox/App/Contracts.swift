@@ -69,7 +69,7 @@ protocol HotKeyRegistering: AnyObject {
 }
 
 enum PreferencesTab: String, CaseIterable {
-    case general, appearance, quickPaste, keyboard, screenshots, security, sync, copyBuffers, types, friends, rules, stats, advanced
+    case general, appearance, quickPaste, keyboard, screenshots, security, sync, accountSync, copyBuffers, types, friends, rules, stats, advanced
 }
 
 @MainActor
