@@ -1,0 +1,106 @@
+# ClipFox for iPhone - XcodeGen spec (https://github.com/yonaskolb/XcodeGen, MIT; build tool only, not shipped).
+# Generate the project with:  cd ios && xcodegen generate
+# The generated ClipFoxMobile.xcodeproj is not committed (*.xcodeproj is in the root .gitignore).
+#
+# Status: builds and unit-tests on simulator in CI; not tested on a physical iPhone.
+# No signing team is configured. CI builds with CODE_SIGNING_ALLOWED=NO.
+
+name: ClipFoxMobile
+
+options:
+  bundleIdPrefix: com.clipfox
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_BITCODE: NO
+
+targets:
+  ClipFoxMobileCore:
+    type: framework
+    platform: iOS
+    sources:
+      - path: ClipFoxMobileCore/Sources
+      - path: ClipFoxMobileCore/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: ClipFoxMobileCore
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.core
+        GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
+
+  ClipFox:
+    type: application
+    platform: iOS
+    sources:
+      - path: ClipFoxMobile/Sources
+      - path: ClipFoxMobile/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - target: ClipFoxMobileCore
+      - target: ClipFoxShare
+    settings:
+      base:
+        PRODUCT_NAME: ClipFox
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios
+        INFOPLIST_FILE: ClipFoxMobile/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ClipFoxMobile/Support/ClipFoxMobile.entitlements
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
+
+  ClipFoxShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ClipFoxShare/Sources
+      - path: ClipFoxShare/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - target: ClipFoxMobileCore
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: ClipFoxShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.share
+        INFOPLIST_FILE: ClipFoxShare/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ClipFoxShare/Support/ClipFoxShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]
+
+  ClipFoxMobileCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ClipFoxMobileCoreTests
+    dependencies:
+      - target: ClipFoxMobileCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.coretests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  ClipFox:
+    build:
+      targets:
+        ClipFox: all
+        ClipFoxMobileCoreTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - name: ClipFoxMobileCoreTests
+    archive:
+      config: Release

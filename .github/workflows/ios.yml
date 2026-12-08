@@ -1,0 +1,169 @@
+name: iOS
+
+# ClipFox for iPhone: builds and unit-tests on simulator in CI; not tested on a physical iPhone.
+# No secrets, no signing, no provisioning: the device build is UNSIGNED (CODE_SIGNING_ALLOWED=NO)
+# and is uploaded only as an inspection artifact. It cannot be installed on an iPhone as is.
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI_LABEL: 'builds and unit-tests on simulator in CI; not tested on a physical iPhone'
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_ANALYTICS: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+
+jobs:
+  ios:
+    name: 'iOS app (builds and unit-tests on simulator in CI; not tested on a physical iPhone)'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p ci-out dist
+          {
+            xcodebuild -version
+            sw_vers
+            echo "iphonesimulator SDK: $(xcrun --sdk iphonesimulator --show-sdk-version)"
+            echo "iphoneos SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+          } | tee ci-out/toolchain.txt
+
+      - name: Install XcodeGen (MIT, build tool only; not shipped)
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          echo "xcodegen $(xcodegen --version)" | tee -a ci-out/toolchain.txt
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+
+      - name: Pick iPhone simulator
+        id: sim
+        run: python3 ios/ci/pick_simulator.py
+
+      - name: Unit tests on iPhone simulator
+        working-directory: ios
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project ClipFoxMobile.xcodeproj \
+            -scheme ClipFox \
+            -configuration Debug \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/dd-test" \
+            -resultBundlePath "$GITHUB_WORKSPACE/ci-out/ClipFoxMobileTests.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$GITHUB_WORKSPACE/ci-out/xcodebuild-test.log"
+
+      - name: Test summary
+        if: always()
+        env:
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          SIM_OS: ${{ steps.sim.outputs.os }}
+        run: |
+          out="$GITHUB_WORKSPACE/ci-out"
+          line="$(grep -E 'Executed [0-9]+ tests?, with' "$out/xcodebuild-test.log" 2>/dev/null | tail -1 || true)"
+          printf '%s\n' "$line" | tee "$out/test-count.txt"
+          if [ -d "$out/ClipFoxMobileTests.xcresult" ]; then
+            xcrun xcresulttool get test-results summary --path "$out/ClipFoxMobileTests.xcresult" --compact \
+              > "$out/test-summary.json" 2> "$out/xcresulttool.err" || true
+            xcrun xcresulttool get test-results tests --path "$out/ClipFoxMobileTests.xcresult" --compact \
+              > "$out/test-list.json" 2>> "$out/xcresulttool.err" || true
+          fi
+          {
+            echo "### iOS: $CI_LABEL"
+            echo ""
+            echo "- Simulator: $SIM_NAME (iOS $SIM_OS)"
+            echo "- Result: $line"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unsigned generic iOS build (Release, CODE_SIGNING_ALLOWED=NO)
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ClipFoxMobile.xcodeproj \
+            -scheme ClipFox \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd-device" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee "$GITHUB_WORKSPACE/ci-out/xcodebuild-device.log"
+
+      - name: Verify bundle and package unsigned app
+        run: |
+          set -euo pipefail
+          products="$RUNNER_TEMP/dd-device/Build/Products/Release-iphoneos"
+          app="$products/ClipFox.app"
+          appex="$app/PlugIns/ClipFoxShare.appex"
+          core="$app/Frameworks/ClipFoxMobileCore.framework"
+          test -d "$app" && test -d "$appex" && test -d "$core"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "com.clipfox.ios"
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "17.0"
+          test "$(plutil -extract CFBundleIdentifier raw "$appex/Info.plist")" = "com.clipfox.ios.share"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$appex/Info.plist")" = "com.apple.share-services"
+          for plist in "$app/Info.plist" "$appex/Info.plist"; do
+            if plutil -extract UIBackgroundModes raw "$plist" >/dev/null 2>&1; then
+              echo "UIBackgroundModes must not be declared ($plist)" >&2; exit 1
+            fi
+          done
+          for manifest in "$app/PrivacyInfo.xcprivacy" "$appex/PrivacyInfo.xcprivacy" "$core/PrivacyInfo.xcprivacy"; do
+            plutil -lint "$manifest"
+            test "$(plutil -extract NSPrivacyTracking raw "$manifest")" = "false"
+          done
+          if codesign -dv "$app" >/dev/null 2>&1; then echo "signature: present (unexpected)"; else echo "signature: none (unsigned, as intended)"; fi
+          find "$app" -maxdepth 3 | sed "s|$products/||" | sort > ci-out/app-listing.txt
+          (cd "$products" && ditto -c -k --sequesterRsrc --keepParent ClipFox.app "$GITHUB_WORKSPACE/dist/ClipFox-iOS-unsigned.zip")
+          (cd dist && shasum -a 256 ClipFox-iOS-unsigned.zip | tee ClipFox-iOS-unsigned.zip.sha256)
+          {
+            echo "ClipFox for iPhone - UNSIGNED device build (Release, generic/platform=iOS)"
+            echo "Commit: $GITHUB_SHA"
+            echo "Status: $CI_LABEL"
+            echo "Not signed and not provisioned: it cannot be installed on an iPhone as is. For inspection only."
+          } > dist/LABEL.txt
+          cat dist/LABEL.txt
+
+      - name: Upload unsigned app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipFox-iOS-unsigned
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/ClipFox-iOS-unsigned.zip
+            dist/ClipFox-iOS-unsigned.zip.sha256
+            dist/LABEL.txt
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipFox-iOS-test-logs
+          if-no-files-found: warn
+          retention-days: 14
+          path: ci-out/
