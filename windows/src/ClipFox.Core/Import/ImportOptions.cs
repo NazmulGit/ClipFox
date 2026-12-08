@@ -23,6 +23,8 @@ public sealed class ImportOptions
     /// Bytes read from the source per run (format blobs + description / quick-paste characters). When reached the
     /// import stops; the remaining rows are counted as "byte-cap".
     public long MaxTotalBytes { get; set; } = 1L << 30;
+    /// Bytes read for one clip (all its formats); a format that would go over is skipped as "blob-too-large".
+    public long MaxClipBytes { get; set; } = 2L * HistoryImport.MaxImportFormatBytes;
     /// Format rows read per clip; extra rows are counted as "too-many-formats".
     public int MaxFormatsPerClip { get; set; } = 32;
     /// Largest image (width × height) converted from a DIB; bigger ones are skipped as "image-too-large" before any

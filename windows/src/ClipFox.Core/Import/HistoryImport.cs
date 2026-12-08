@@ -227,17 +227,31 @@ public static class HistoryImport
         }
         for (var k = 0; k < extraFormats; k++) Fmt(ImportSkipReasons.TooManyFormats);
 
-        // Read only the blobs the mapping can use; everything else is counted without being read.
+        // Read only the blobs the mapping can use (first of each kind; custom formats within their caps); everything else
+        // is counted without being read, so one clip holds at most MaxClipBytes of source data in memory.
         var loaded = new List<ClipFormat>();
+        var kinds = new HashSet<SourceFormatKind>();
+        long clipBytes = 0, customBytes = 0;
+        var customCount = 0;
         foreach (var e in entries)
         {
             if (e.Encrypted) { Fmt(ImportSkipReasons.LockedClip); continue; }
-            var (_, reason) = WindowsFormatMapping.Classify(e.Name, o);
+            var (kind, reason) = WindowsFormatMapping.Classify(e.Name, o);
             if (reason is not null) { Fmt(reason); continue; }
             if (e.StorageClass != "blob") { Fmt(ImportSkipReasons.Malformed); continue; }
             if (e.Length > o.EffectiveFormatBytes) { Fmt(ImportSkipReasons.BlobTooLarge); continue; }
+            if (kind == SourceFormatKind.Custom)
+            {
+                if (e.Length == 0) { Fmt(ImportSkipReasons.Malformed); continue; }
+                if (e.Length > WinFormats.MaxCustomFormatBytes) { Fmt(ImportSkipReasons.BlobTooLarge); continue; }
+                if (customCount >= WinFormats.MaxCustomFormats || customBytes + e.Length > WinFormats.MaxCustomTotalBytes) { Fmt(ImportSkipReasons.CustomCap); continue; }
+            }
+            else if (kind != SourceFormatKind.Html && !kinds.Add(kind)) { Fmt(ImportSkipReasons.Redundant); continue; }   // HTML: a later one is used when the first has no fragment, as before
+            if (clipBytes + e.Length > o.MaxClipBytes) { Fmt(ImportSkipReasons.BlobTooLarge); continue; }
             ct.ThrowIfCancellationRequested();
             Charge(summary, o, e.Length);
+            clipBytes += e.Length;
+            if (kind == SourceFormatKind.Custom) { customCount++; customBytes += e.Length; }
             loaded.Add(new ClipFormat(e.Name!, ReadBlob(db, e.RowId)));
         }
         var converted = WindowsFormatMapping.Convert(loaded, o, Fmt, ct);

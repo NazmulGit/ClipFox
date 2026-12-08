@@ -6,7 +6,7 @@ using System.Text;
 
 namespace ClipFox.Core;
 
-internal enum SourceFormatKind { Skip, UnicodeText, AnsiText, Rtf, Html, PngLegacy, PngMime, DibV5, Dib, Jpeg, Gif, Tiff, HDrop }
+internal enum SourceFormatKind { Skip, UnicodeText, AnsiText, Rtf, Html, PngLegacy, PngMime, DibV5, Dib, Jpeg, Gif, Tiff, HDrop, Custom }
 
 /// Converted formats of one clip, plus what the description needs.
 internal sealed class ConvertedFormats
@@ -46,8 +46,12 @@ internal static class WindowsFormatMapping
         }
         if (name.StartsWith("CF_", StringComparison.Ordinal) && WinFormats.StandardId(name) is null)
             return (SourceFormatKind.Skip, ImportSkipReasons.UnsupportedFormat);
+        // Registered names and the standard HGLOBAL formats (CF_SYLK, CF_DIF, CF_PENDATA, CF_RIFF, CF_WAVE): the live
+        // "Keep all formats" rules (WinFormats), opt-in.
         if (WinFormats.Exclusion(name, o.ExcludedFormats) is not null) return (SourceFormatKind.Skip, ImportSkipReasons.ExcludedFormat);
-        return (SourceFormatKind.Skip, ImportSkipReasons.CustomFormatDisabled);
+        if (!o.KeepCustomFormats) return (SourceFormatKind.Skip, ImportSkipReasons.CustomFormatDisabled);
+        if (WinFormats.TypeFor(name) is null) return (SourceFormatKind.Skip, ImportSkipReasons.Malformed);
+        return (SourceFormatKind.Custom, null);
     }
 
     /// Converts the formats of one clip (Type = stored format name). `skip` receives one reason per format left out.
@@ -56,6 +60,8 @@ internal static class WindowsFormatMapping
         string? text = null, ansi = null;
         byte[]? rtf = null, html = null, png = null, drop = null;
         var images = new SortedDictionary<SourceFormatKind, byte[]>();   // first of each image kind, in decoder-chain order
+        var custom = new List<ClipFormat>();
+        long customBytes = 0;
         foreach (var f in formats)
         {
             var (kind, reason) = Classify(f.Type, o);
@@ -71,6 +77,17 @@ internal static class WindowsFormatMapping
                     break;
                 case SourceFormatKind.PngLegacy: if (png is null) png = f.Data; else skip(ImportSkipReasons.Redundant); break;
                 case SourceFormatKind.HDrop: if (drop is null) drop = f.Data; else skip(ImportSkipReasons.Redundant); break;
+                case SourceFormatKind.Custom:
+                    // Same caps as capture: per format, per clip count, per clip total; LOCAL-ONLY type (ClipTypes.IsLocalOnly).
+                    if (f.Data.Length == 0) skip(ImportSkipReasons.Malformed);
+                    else if (f.Data.Length > WinFormats.MaxCustomFormatBytes) skip(ImportSkipReasons.BlobTooLarge);
+                    else if (custom.Count >= WinFormats.MaxCustomFormats || customBytes + f.Data.Length > WinFormats.MaxCustomTotalBytes) skip(ImportSkipReasons.CustomCap);
+                    else
+                    {
+                        custom.Add(new ClipFormat(WinFormats.TypeFor(f.Type)!, f.Data));
+                        customBytes += f.Data.Length;
+                    }
+                    break;
                 default: if (!images.TryAdd(kind, f.Data)) skip(ImportSkipReasons.Redundant); break;
             }
         }
@@ -112,6 +129,11 @@ internal static class WindowsFormatMapping
                 r.UsesNewMapping = true;
             }
             else skip(ImportSkipReasons.MalformedFileList);
+        }
+        if (custom.Count > 0)
+        {
+            r.Formats.AddRange(custom);
+            r.UsesNewMapping = true;
         }
         return r;
     }
