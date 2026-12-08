@@ -1,6 +1,7 @@
 // Outbound filter (design §6): the device decides what may leave it; the relay cannot. Stages in order:
 //   1. hard exclusions (no setting turns them off): locked clips / locked groups, copy buffers, NoCloud
-//      (CanUploadToCloudClipboard = 0), clips received from another device, file references / internal markers
+//      (CanUploadToCloudClipboard = 0), clips received from another device, file references / internal markers;
+//      Windows-only local formats (com.clipfox.win.* / com.clipfox.winmeta.*) are dropped from every clip
 //   2. mode (Off: nothing; Manual only: only "Send to my devices")
 //   3. selective sync for automatic sync: types, never/only source apps, groups
 //   4. sensitive-pattern detector: automatic sync skips matches; a manual send needs the user's confirmation
@@ -65,10 +66,11 @@ public static class OutboundFilter
         if (!s.IsOn) return OutboundDecision.No(FilterCodes.ModeOff);
         if (s.Mode == AccountSyncMode.ManualOnly && !manual) return OutboundDecision.No(FilterCodes.ModeManualOnly);
 
-        // formats (re-read atomically with the lock check, like folder sync)
+        // formats (re-read atomically with the lock check, like folder sync). Windows-only custom formats and capture
+        // metadata (ClipTypes.IsLocalOnly) never leave this PC, as in folder sync (SyncEngine.Includes).
         if (store.UnlockedFormats(clipId) is not { } stored) return OutboundDecision.No(FilterCodes.HardLocked);
         var syncable = stored.Where(f => SyncUti.IsValid(f.Type) && !SyncEngine.FileReferenceTypes.Contains(f.Type) && !ClipTypes.IsInternalMarker(f.Type)
-                                         && f.Data.Length > 0 && f.Data.Length <= SyncLimits.MaxFormatBytes).ToList();
+                                         && !ClipTypes.IsLocalOnly(f.Type) && f.Data.Length > 0 && f.Data.Length <= SyncLimits.MaxFormatBytes).ToList();
         if (syncable.Count == 0)
             return OutboundDecision.No(stored.Any(f => SyncEngine.FileReferenceTypes.Contains(f.Type)) ? FilterCodes.HardFileReference : FilterCodes.TypeExcluded);
 

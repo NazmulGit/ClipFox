@@ -48,7 +48,8 @@ payloads), `FakeMobileClipboard`, synthetic identities and payloads of design §
 
 App: `ClipFox.App/Services/AccountSyncDemo.cs`, `ClipFox.App/UI/SettingsWindow.AccountSync.cs`. Store:
 `ClipStore.SetNoCloud / SyncMeta / SetSyncState / ClipIdForSyncItem / ClipIdsAfter / MaxClipId`. Capture:
-`ClipboardIO` sets `NoCloud` when the copy carries `CanUploadToCloudClipboard = 0`; `ClipboardMonitor` stores it.
+`ClipboardSnapshotReader` (Core) sets `NoCloud` when the copy carries `CanUploadToCloudClipboard = 0`; `ClipboardMonitor`
+stores it.
 
 ## Keys and crypto (as built)
 
@@ -121,7 +122,8 @@ Order: hard exclusions → mode → what-to-sync (automatic only) → sensitive 
 
 * **Hard exclusions** (no setting changes them): locked clips and locked groups, copy buffers, clips the source app
   marked `CanUploadToCloudClipboard = 0` (stored as `NoCloud`), clips received from another device, file references and
-  ClipFox's internal marker.
+  ClipFox's internal marker. Windows-only local formats (`com.clipfox.win.*` custom formats and `com.clipfox.winmeta.*`
+  capture metadata) are dropped from every clip, as in folder sync; a clip with nothing else is not sent.
 * **Mode:** Off (nothing), Manual only ("Send to my devices" only), Automatic.
 * **What to sync** (automatic): text, links, rich text, images, never/only-sync app lists, synced groups. A manual send is
   an explicit choice of one clip, so these toggles do not apply to it.
