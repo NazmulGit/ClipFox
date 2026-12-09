@@ -65,7 +65,7 @@ internal static class Log
             sb.AppendLine($"OS: {Environment.OSVersion} {(Environment.Is64BitProcess ? "64-bit" : "32-bit")} {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
             sb.AppendLine($".NET: {Environment.Version}");
             sb.AppendLine();
-            sb.AppendLine(ex?.ToString() ?? "(no exception object)");
+            sb.AppendLine(LogRedact.CrashText(ex)); // G7 R2: type chain + HResult + method frames; no message text, no file paths
             File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
             Error($"Crash ({source}) written to {Path.GetFileName(path)}", ex);
             return path;
