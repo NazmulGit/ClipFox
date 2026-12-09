@@ -48,8 +48,8 @@ public sealed partial class AppSettings
     public string BeautifyDefaultStyleJson { get; set; } = "";
 
     // ── Upload ──
-    /// <summary>catbox (default) / litterbox / zeroX0 / imgur / custom / off.</summary>
-    public string UploadProvider { get; set; } = "catbox";
+    /// <summary>off (default, G7 N1) / catbox / litterbox / zeroX0 / imgur / custom. A saved choice is kept.</summary>
+    public string UploadProvider { get; set; } = UploadProviders.Off;
     public string UploadEndpoint { get; set; } = "";
     public string UploadFieldName { get; set; } = "file";
     /// <summary>Empty = plain-text URL; otherwise a dotted JSON key path such as data.link.</summary>
