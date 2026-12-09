@@ -11,12 +11,11 @@ extension Settings {
     /// Stored value meaning "the user turned uploading off".
     static let uploadProviderOff = "off"
 
-    /// The upload provider. Never configured (no stored value, or an unknown one) = `UploadProviderKind.defaultProvider`
-    /// (Catbox, free and without an account), so uploading works out of the box; the consent notice still appears
-    /// before the first upload to a host. nil = the user explicitly turned uploading off.
+    /// The upload provider. Never configured (no stored value) = nil: uploading is off until the user picks a provider
+    /// (G7 N1). An unknown stored value still maps to `UploadProviderKind.defaultProvider`; nil = off.
     public var uploadProvider: UploadProviderKind? {
         get {
-            guard let raw = defaults.string(forKey: "uploadProvider") else { return UploadProviderKind.defaultProvider }
+            guard let raw = defaults.string(forKey: "uploadProvider") else { return nil } // G7 N1: off until chosen
             if raw == Self.uploadProviderOff { return nil }
             return UploadProviderKind(rawValue: raw) ?? UploadProviderKind.defaultProvider
         }

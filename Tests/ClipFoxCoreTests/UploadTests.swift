@@ -236,7 +236,7 @@ extension UploadConfig { func planResult() -> Result<UploadPlan, UploadFailure> 
     func make() -> Settings { Settings(defaults: UserDefaults(suiteName: "test-up-\(UUID())")!) }
     @Test func defaultsAndRoundTrip() {
         let s = make()
-        #expect(s.uploadProvider == .catbox && s.uploadEndpoint == "" && s.uploadFieldName == "file" && s.uploadResponseKey == "")
+        #expect(s.uploadProvider == nil && s.uploadEndpoint == "" && s.uploadFieldName == "file" && s.uploadResponseKey == "")
         #expect(s.uploadZeroExpiresHours == 0 && s.uploadZeroSecret && s.uploadConsentHosts.isEmpty)
         s.uploadProvider = .imgur; #expect(s.uploadProvider == .imgur)
         s.uploadProvider = nil; #expect(s.uploadProvider == nil)
@@ -491,7 +491,7 @@ private final class ProgressBox: @unchecked Sendable {
     @Test func catboxIsTheDefaultProviderUntilTurnedOff() {
         let d = UserDefaults(suiteName: "test-free-up-\(UUID())")!
         let s = Settings(defaults: d)
-        #expect(UploadProviderKind.defaultProvider == .catbox && s.uploadProvider == .catbox)
+        #expect(UploadProviderKind.defaultProvider == .catbox && s.uploadProvider == nil)   // G7 N1: off until chosen
         s.uploadProvider = nil
         #expect(s.uploadProvider == nil && d.string(forKey: "uploadProvider") == "off")
         s.uploadProvider = .litterbox; #expect(s.uploadProvider == .litterbox)
