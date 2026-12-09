@@ -10,8 +10,8 @@ namespace ClipFox.Core.Tests;
 ///  - guard 2 (after Probe) is the only one for a 12-byte BITMAPCOREHEADER: guard 1 does not parse that header, and
 ///    DibCodec.Probe does not apply MaxDimension / MaxPixels to it, so without guard 2 such a header falls through to
 ///    "undecodable-image" instead of "image-too-large";
-///  - the ImportOptions pixel cap (below DibCodec's own hard limit) is enforced by ConvertDib itself: with both guards
-///    gone DibCodec would decode the picture and a PNG would be stored.
+///  - the ImportOptions pixel cap (below DibCodec's own hard limit) is enforced by ConvertDib itself, before DibCodec
+///    allocates pixels (a later PNG-size check inside ConvertDib is a third layer, so the test also bounds allocations).
 /// Synthetic headers only.
 public class HistoryImportGuardLayerTests : HistoryImportTestBase
 {
@@ -113,6 +113,17 @@ public class HistoryImportGuardLayerTests : HistoryImportTestBase
         var capped = new ImportOptions { MaxImagePixels = 100 };
         Assert.True(capped.EffectiveImagePixels < DibCodec.MaxPixels);
         Assert.Equal(ImportSkipReasons.ImageTooLarge, WindowsFormatMapping.ConvertDib(dib, capped).Reason);
+
+        // Refused BEFORE DibCodec decodes: a 1500 × 1000 DIB under a 1000-pixel cap allocates no pixel buffer (decoding
+        // it would allocate 6 MB of RGBA). ConvertDib's post-decode PNG check alone would refuse it too, but only after that.
+        var big = ValidDib(1500, 1000);
+        var tight = new ImportOptions { MaxImagePixels = 1000 };
+        WindowsFormatMapping.ConvertDib(ValidDib(2, 2), tight);   // warm up (JIT) outside the measurement
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var refused = WindowsFormatMapping.ConvertDib(big, tight);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.Equal(ImportSkipReasons.ImageTooLarge, refused.Reason);
+        Assert.True(allocated < 256 * 1024, $"{allocated} bytes allocated before the refusal");
 
         var s = ImportOne(dib, capped, out var store, "CF_DIBV5");
         using (store)
