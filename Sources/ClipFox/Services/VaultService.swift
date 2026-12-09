@@ -457,7 +457,7 @@ final class VaultService: VaultServicing {
             try VaultKeychain.set(data, account: VaultKeychain.wrappedKeyAccount)
             NSLog("ClipFox: vault key re-wrapped with the current labels")
         } catch {
-            NSLog("ClipFox: could not store the re-wrapped vault key (%@)", error.localizedDescription)
+            NSLog("ClipFox: could not store the re-wrapped vault key (error %ld)", (error as NSError).code) // G7 N3
         }
     }
 

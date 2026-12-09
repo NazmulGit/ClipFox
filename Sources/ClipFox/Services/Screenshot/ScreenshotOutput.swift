@@ -54,7 +54,7 @@ final class ScreenshotOutput {
                 state.clipsChanged()
             }
         } catch {
-            NSLog("ClipFox: couldn't add screenshot to history: \(error.localizedDescription)")
+            NSLog("ClipFox: couldn't add screenshot to history (error %ld)", (error as NSError).code) // G7 N3
         }
     }
 
