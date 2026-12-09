@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using ClipFox.App.Services;
@@ -183,12 +183,13 @@ internal static class Dialogs
     }
 
     /// <summary>Generic content dialog; returns true on OK.</summary>
-    public static bool Custom(Window? owner, string title, string message, UIElement content, string ok = "OK", Func<bool>? validate = null)
+    public static bool Custom(Window? owner, string title, string message, UIElement content, string ok = "OK", Func<bool>? validate = null,
+        string cancel = "Cancel")
     {
         var (w, body, buttons) = Frame(owner, title, message);
         body.Children.Add(content);
         var okB = AddButton(buttons, ok, true);
-        var cancelB = AddButton(buttons, "Cancel", false);
+        var cancelB = AddButton(buttons, cancel, false);
         okB.IsDefault = true; cancelB.IsCancel = true;
         okB.Click += (_, _) => { if (validate is null || validate()) w.DialogResult = true; };
         w.Loaded += (_, _) =>
@@ -196,5 +197,48 @@ internal static class Dialogs
             if (content is FrameworkElement fe) fe.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         };
         return Show(w) == true;
+    }
+
+    /// <summary>Non-modal progress window with one Cancel button (e.g. a history import running on a worker thread).
+    /// The button (or the window's close box) calls <paramref name="onCancel"/> once and the window stays until the caller
+    /// calls <see cref="ProgressDialog.Close"/> when the work has really stopped.</summary>
+    public static ProgressDialog Progress(string title, string message, string cancel, Action onCancel)
+    {
+        var (w, body, buttons) = Frame(null, title, message);
+        body.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 4, Margin = new Thickness(0, 0, 0, 6) });
+        var cancelB = AddButton(buttons, cancel, false);
+        cancelB.IsCancel = true;
+        var dialog = new ProgressDialog(w);
+        void RequestCancel()
+        {
+            if (!cancelB.IsEnabled) return;
+            cancelB.IsEnabled = false;
+            onCancel();
+        }
+        cancelB.Click += (_, _) => RequestCancel();
+        w.Closing += (_, e) =>
+        {
+            if (dialog.Closing) return;
+            e.Cancel = true;   // the close box means Cancel; the caller closes the window when the work ends
+            RequestCancel();
+        };
+        try { w.Show(); }
+        catch (InvalidOperationException) { }
+        return dialog;
+    }
+
+    internal sealed class ProgressDialog
+    {
+        private readonly Window _window;
+        internal bool Closing { get; private set; }
+        internal ProgressDialog(Window window) { _window = window; }
+
+        public void Close()
+        {
+            if (Closing) return;
+            Closing = true;
+            try { _window.Close(); }
+            catch (InvalidOperationException) { }
+        }
     }
 }

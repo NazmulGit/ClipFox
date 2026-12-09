@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using ClipFox.App.Infrastructure;
 using ClipFox.App.Interop;
@@ -149,31 +150,40 @@ public partial class App : Application
             path = dlg.ShowDialog() == true ? dlg.FileName : null;
             if (path is null) return;
         }
-        else
+        else if (!File.Exists(path)) return;
+
+        // Explicit choice at import time (ImportPlan): the custom-format box starts unchecked and does not follow the
+        // live "Keep all clipboard formats" setting.
+        var keepCustom = new CheckBox
         {
-            if (!File.Exists(path)) return;
-            if (!Dialogs.Confirm(null, "Import your history from another clipboard manager?",
-                    "ClipFox found another clipboard manager's history on this PC. Import its clips and groups into ClipFox? " +
-                    "The other app's data isn't changed.",
-                    LegacyNames.ImportFromLabel.TrimEnd('…'), "Not now")) return;
-        }
+            Content = new TextBlock { Text = ImportPlan.CustomFormatsOptInLabel, TextWrapping = TextWrapping.Wrap },
+            IsChecked = ImportPlan.CustomFormatsOptInDefault,
+            Margin = new Thickness(0, 4, 0, 4),
+        };
+        var optIn = new StackPanel();
+        optIn.Children.Add(keepCustom);
+        optIn.Children.Add(new TextBlock { Text = ImportPlan.CustomFormatsOptInHint, TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(22, 0, 0, 0) });
+        if (!Dialogs.Custom(null, ImportPlan.ConfirmTitle, manual ? ImportPlan.ConfirmChosenMessage : ImportPlan.ConfirmFoundMessage,
+                optIn, LegacyNames.ImportFromLabel.TrimEnd('…'), cancel: manual ? "Cancel" : "Not now")) return;
+        bool keepCustomFormats = keepCustom.IsChecked == true;
+
         var store = AppServices.Store;
-        HudWindow.Toast("Importing clipboard history…");
+        var excluded = AppServices.Settings.ExcludedFormatList;
+        using var cts = new CancellationTokenSource();
+        var progress = Dialogs.Progress(ImportPlan.ProgressTitle, ImportPlan.ProgressMessage, ImportPlan.CancelLabel, () => cts.Cancel());
         try
         {
-            var r = await Task.Run(() => HistoryImport.ImportDetailed(path, store));
-            var extra = new List<string>();
-            if (r.GroupsCreated > 0) extra.Add($"{r.GroupsCreated} groups");
-            if (r.Duplicates > 0) extra.Add($"{r.Duplicates} already here");
-            if (r.Skipped > 0) extra.Add($"{r.Skipped} skipped");
-            HudWindow.Toast($"Imported {r.ClipsImported} clips" + (extra.Count > 0 ? $" ({string.Join(", ", extra)})" : ""), "Import finished", 6);
-            Log.Info($"History import: {r.ClipsImported} imported, {r.GroupsCreated} groups, {r.Duplicates} duplicates, {r.Skipped} skipped");
+            var r = await Task.Run(() => ImportPlan.Run(path, store, new ImportChoice(keepCustomFormats), excluded, cts.Token));
+            progress.Close();
+            HudWindow.Toast(ImportPlan.ResultMessage(r), ImportPlan.ResultTitle, 8);
+            Log.Info($"History import: {r.ClipsImported} imported, {r.GroupsCreated} groups, {r.Duplicates} duplicates, {r.Skipped} skipped, cancelled {r.Cancelled}, custom formats {keepCustomFormats}");
         }
         catch (Exception ex)
         {
-            Log.Error("History import failed", ex);
-            Dialogs.Info(null, "Import failed",
-                "The database couldn't be imported. If the other clipboard manager is running, close it and try again from Settings › General.");
+            progress.Close();
+            // Type name only: the exception text may contain the chosen path.
+            Log.Warn($"History import failed: {ex.GetType().Name}");
+            Dialogs.Info(null, ImportPlan.FailureTitle, ImportPlan.FailureMessage(ex));
         }
     }
 
