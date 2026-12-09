@@ -45,7 +45,8 @@ internal static class CaptureDiagnostics
             Total++;
             while (Entries.Count > Capacity) Entries.RemoveLast();
         }
-        Log.Info($"Capture: {decision} [{trigger}]" + (formats.Length > 0 ? $" formats: {formats}" : "")
+        // G7 R4: custom clipboard format names stay in the on-screen list only; the log gets standard names + <format>.
+        Log.Info($"Capture: {decision} [{trigger}]" + (formats.Length > 0 ? $" formats: {LogRedact.Formats(formats)}" : "")
                  + (e.Details.Count > 0 ? " | " + string.Join(" | ", e.Details) : ""));
         try { Changed?.Invoke(); } catch { }
     }
@@ -105,7 +106,7 @@ internal static class CaptureDiagnostics
         sb.AppendLine();
         var recent = Recent();
         sb.AppendLine(recent.Count == 0 ? "No clipboard changes seen since ClipFox started." : $"Last {recent.Count} decisions (newest first):");
-        foreach (var e in recent) sb.AppendLine(e.ToString());
+        foreach (var e in recent) sb.AppendLine(LogRedact.Text(e.ToString())); // G7 R4: the copied report is redacted like the log
         return sb.ToString();
     }
 }
