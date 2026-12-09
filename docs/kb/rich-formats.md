@@ -283,6 +283,9 @@ synthetic 2.0.x databases). The account-sync preview in the same release adds th
 After a rollback:
 - Rows of type `com.clipfox.win.*` and `com.clipfox.winmeta.*` are ignored by the old paste code and deleted with
   their clip. The other formats of those clips (text, RTF, HTML, PNG, file URLs) paste as before.
+- If folder sync is on, 2.0.x syncs those rows too: it pushes the `com.clipfox.win*` / `com.clipfox.winmeta*` rows
+  into the (encrypted) sync folder, and another device that still runs 2.0.x stores them as inert rows; this
+  version drops them when it merges (checked with 2.0.0, 2.0.1 and 2.0.2 in CF-QA1c, finding S4).
 - Files in `%LOCALAPPDATA%\ClipFox\VirtualFiles` stay on disk, because 2.0.x does not sweep them. They can be
   deleted by hand; the clips that point to them then paste file paths that no longer exist.
 - The new settings (`KeepAllFormats`, `ExcludedFormats`, `CaptureVirtualFiles`, `CopyFileContents`) are unknown to

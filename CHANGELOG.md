@@ -34,6 +34,8 @@ All notable changes to ClipFox are recorded here. The format follows
   reason instead of "no format ClipFox records". Metafile rows in an imported history are skipped and counted.
 - Docs: `docs/kb/b7-provenance.md` (provenance statement, upstream-reference register, asset inventory). Two
   covering-test names in `docs/kb/legacy-compat.md` were corrected.
+- Docs: `docs/kb/rich-formats.md` (Rollback) notes that after a rollback, 2.0.x folder sync pushes the
+  `com.clipfox.win*` rows of this version's clips into the sync folder; other 2.0.x devices store them as inert rows.
 
 ### Fixed (Windows)
 - **File copies**:
