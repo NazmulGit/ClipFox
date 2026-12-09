@@ -46,8 +46,9 @@ internal static class CaptureDiagnostics
             while (Entries.Count > Capacity) Entries.RemoveLast();
         }
         // G7 R4: custom clipboard format names stay in the on-screen list only; the log gets standard names + <format>.
-        Log.Info($"Capture: {decision} [{trigger}]" + (formats.Length > 0 ? $" formats: {LogRedact.Formats(formats)}" : "")
-                 + (e.Details.Count > 0 ? " | " + string.Join(" | ", e.Details) : ""));
+        // G7 R7: decision and notes are redacted too (source-app exe names, file names, paths); the on-screen list keeps them.
+        Log.Info(LogRedact.Text($"Capture: {decision} [{trigger}]" + (formats.Length > 0 ? $" formats: {LogRedact.Formats(formats)}" : "")
+                 + (e.Details.Count > 0 ? " | " + string.Join(" | ", e.Details) : "")));
         try { Changed?.Invoke(); } catch { }
     }
 
