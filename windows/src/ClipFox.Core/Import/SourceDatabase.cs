@@ -1,4 +1,4 @@
-// Opens a history database chosen by the user, strictly read-only, without creating or changing any file beside it.
+﻿// Opens a history database chosen by the user, strictly read-only, without creating or changing any file beside it.
 // SQLite file header: https://www.sqlite.org/fileformat2.html#the_database_header (bytes 18/19 = 2: WAL mode).
 // A plain read-only open of a WAL database creates the -shm / -wal files next to it (https://www.sqlite.org/wal.html#readonly),
 // so a WAL file is opened with the "immutable" URI parameter (https://www.sqlite.org/uri.html#uriimmutable) when no
@@ -40,14 +40,7 @@ internal sealed class SourceDatabase : IDisposable
         if (wal && (File.Exists(path + "-wal") || File.Exists(path + "-shm")))
             throw new ImportRejectedException(ImportRejectReason.InUse);
 
-        var cs = new SqliteConnectionStringBuilder
-        {
-            DataSource = wal ? ImmutableUri(path) : path,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = false,
-            DefaultTimeout = options.BusyTimeoutSeconds,
-        }.ToString();
-        var c = new SqliteConnection(cs);
+        var c = new SqliteConnection(BuildConnectionString(path, wal, options));
         try
         {
             Guard(() =>
@@ -98,6 +91,17 @@ internal sealed class SourceDatabase : IDisposable
             throw;
         }
     }
+
+    /// Connection string of the source (seam for tests). Two independent read-only layers: the open flags
+    /// (Mode = ReadOnly) and the file: URI's mode=ro; a WAL file also gets immutable=1 (no locks, no -shm / -wal).
+    /// PRAGMA query_only (set after the open) is a third layer, not the only one.
+    internal static string BuildConnectionString(string path, bool wal, ImportOptions options) => new SqliteConnectionStringBuilder
+    {
+        DataSource = wal ? ImmutableUri(path) : ReadOnlyUri(path),
+        Mode = SqliteOpenMode.ReadOnly,
+        Pooling = false,
+        DefaultTimeout = options.BusyTimeoutSeconds,
+    }.ToString();
 
     /// Runs a source query; SQLite errors become content-free rejections (no SQLite message, no inner exception).
     public static T Guard<T>(Func<T> body, ImportRejectReason onOtherError = ImportRejectReason.Corrupt)
@@ -154,7 +158,12 @@ internal sealed class SourceDatabase : IDisposable
 
     /// file: URI with mode=ro and immutable=1 (no locks, no -shm / -wal files). Every byte outside the unreserved set is
     /// percent-encoded, so '%', '?' and '#' in a path can't change the URI.
-    internal static string ImmutableUri(string path)
+    internal static string ImmutableUri(string path) => FileUri(path) + "?mode=ro&immutable=1";
+
+    /// file: URI with mode=ro only (rollback-journal files: normal locking, so a concurrent writer is still respected).
+    internal static string ReadOnlyUri(string path) => FileUri(path) + "?mode=ro";
+
+    private static string FileUri(string path)
     {
         var full = Path.GetFullPath(PlainPath(path)).Replace('\\', '/');
         // UNC "//server/share/..." -> file:////server/share/... ; drive "C:/..." -> file:///C:/...
@@ -166,6 +175,6 @@ internal sealed class SourceDatabase : IDisposable
             if (b < 0x80 && (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '.' or '_' or '~' or '/' or ':')) sb.Append(ch);
             else sb.Append('%').Append(b.ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
         }
-        return sb.Append("?mode=ro&immutable=1").ToString();
+        return sb.ToString();
     }
 }
