@@ -76,7 +76,7 @@ public static class FileContentsCapture
 
     private static ImageCandidate? ImageOf(string path, byte[] d)
     {
-        var name = $"file contents ({Path.GetFileName(path)})";
+        const string name = "file contents (image)"; // G7 R5: the copied file's name stays out of notes and the log
         if (ImageSniff.IsPng(d)) return new(name, ImageKind.Png, d);
         if (ImageSniff.IsJpeg(d)) return new(name, ImageKind.Jpeg, d);
         if (ImageSniff.IsGif(d) || ImageSniff.IsTiff(d)) return new(name, ImageKind.Encoded, d);
