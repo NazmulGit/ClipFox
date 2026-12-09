@@ -276,7 +276,7 @@ final class ClipboardMonitor: ClipboardMonitoring {
             result = try state.store.addClip(formats: formats, description: description, sourceApp: bundleID.isEmpty ? appName : bundleID,
                                              parentID: parentID, options: opts)
         } catch {
-            NSLog("ClipFox: failed to store clip: \(error)")
+            NSLog("ClipFox: failed to store clip (error %ld)", (error as NSError).code) // G7 N3: no error text
             return false
         }
 

@@ -95,7 +95,7 @@ final class SystemScreenCapture: ScreenCaptureProviding {
                                            backingScale: screen?.backingScaleFactor ?? scale))
             } catch {
                 // One failing display (e.g. disconnecting) shouldn't abort the others.
-                NSLog("ClipFox: capture of display \(display.displayID) failed: \(error.localizedDescription)")
+                NSLog("ClipFox: capture of display \(display.displayID) failed (error %ld)", (error as NSError).code) // G7 N3
             }
         }
         if out.isEmpty, let first = content.displays.first {

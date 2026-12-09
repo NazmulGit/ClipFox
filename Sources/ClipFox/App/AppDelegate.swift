@@ -176,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if old != here {
                     try LoginItem.setEnabled(false)
                     try LoginItem.setEnabled(true)
-                    NSLog("ClipFox: login item re-registered for \(here) (was \(old ?? "unknown"))")
+                    NSLog("ClipFox: login item re-registered (app location changed)") // G7 N3: no paths
                 }
                 defaults.set(here, forKey: pathKey)
             } else if before == .notRegistered || before == .notFound {
@@ -188,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSLog("ClipFox: launch at login: \(LoginItem.statusText)")
             }
         } catch {
-            NSLog("ClipFox: launch-at-login registration failed: \(error)")
+            NSLog("ClipFox: launch-at-login registration failed (error %ld)", (error as NSError).code) // G7 N3
         }
     }
 
