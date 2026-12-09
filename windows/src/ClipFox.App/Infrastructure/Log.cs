@@ -37,7 +37,7 @@ internal static class Log
     public static void Info(string message) => Write("INFO", message);
     public static void Warn(string message) => Write("WARN", message);
     public static void Error(string message, Exception? ex = null) =>
-        Write("ERROR", ex is null ? message : $"{message}: {ex.GetType().FullName}: {ex.Message}");
+        Write("ERROR", ex is null ? message : $"{message}: {LogRedact.ExceptionForLog(ex)}"); // G7 R1: type chain + HResult, never ex.Message
 
     private static void Write(string level, string message)
     {
