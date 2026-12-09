@@ -630,6 +630,9 @@ internal sealed partial class SettingsWindow : Window
         }, accent: true);
         ActionButton(p, "Refresh the list", "The list also updates by itself while this page is open.", "Refresh", () => diag.Text = DiagnosticsText());
         ActionButton(p, "Clear the list", null, "Clear", () => { CaptureDiagnostics.Clear(); diag.Text = DiagnosticsText(); });
+        Toggle(p, "Write a diagnostic log file", "Off by default. When on, capture decisions, errors (type names only) and crash " +
+               "reports are written to the log folder below, with paths, file and app names removed.",
+               U.DiagnosticLogging, v => { U.DiagnosticLogging = v; Log.SetFileLogging(v); }); // G7 R6
         ActionButton(p, "Log folder", Paths.LogDir, "Open log folder", () =>
         {
             Directory.CreateDirectory(Paths.LogDir);
