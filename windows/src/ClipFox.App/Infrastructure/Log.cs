@@ -46,7 +46,8 @@ internal static class Log
         {
             lock (Gate)
             {
-                File.AppendAllText(_file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {message}{Environment.NewLine}", Encoding.UTF8);
+                // G7 R3: belt and braces - every line is redacted (paths, URLs, e-mail, file/exe names, custom format names).
+                File.AppendAllText(_file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {LogRedact.Text(message)}{Environment.NewLine}", Encoding.UTF8);
             }
         }
         catch { /* logging must never throw */ }
