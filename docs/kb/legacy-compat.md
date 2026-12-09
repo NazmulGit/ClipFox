@@ -27,7 +27,15 @@ upgraded automatically"). `git log -S'DittoMac'` lists the history of the old na
 grep -rIni "ditto" windows/src windows/tests Sources Tests scripts docs --exclude-dir=bin --exclude-dir=obj
 ```
 
-Result recorded in the CF-D02 evidence (`LEGACY_COMPAT_AUDIT.md`), including the hit count. Hits in this file and in
+Result recorded in the CF-D02 evidence (`LEGACY_COMPAT_AUDIT.md`), including the hit count. Since CF-D02B the audit
+also runs as part of the Core test suite (`windows/tests/ClipFox.Core.Tests/LegacyNamesAuditTests.cs`):
+
+- every "ditto" string literal in `windows/src` and `Sources` must be listed in this file;
+- "ditto" may appear outside literals only in comments;
+- every covering test named in this file must exist.
+
+Provenance (what was and was not used, the upstream-reference register, the asset inventory and the limits of a text
+audit) is in `docs/kb/b7-provenance.md`. Hits in this file and in
 the D02 section of `rich-formats.md` are documentation of the identifiers below (category B, documentation). No hit
 outside these folders except `CHANGELOG.md` (release notes of the import).
 
@@ -37,25 +45,27 @@ outside these folders except `CHANGELOG.md` (release notes of the import).
 
 | Identifier | Where | Why required | Covering test | What breaks if removed |
 |---|---|---|---|---|
-| `LegacyNames.SyncFolderName = "DittoMac Sync"` | `windows/src/ClipFox.Core/Legacy/LegacyNames.cs:14`, used by `Sync/SyncFolder.cs:13` | Cloud-sync sub-folder created before 2.0.1 is renamed once to `ClipFox Sync` | `SyncTests.LegacyNamedFolderIsRenamedOnce`; `HistoryImportLegacyNamesTests.CategoryA_FormerAppNames_AreUnchanged` | Sync from an older install starts from an empty folder; old snapshots are orphaned |
-| `LegacyNames.VaultWrapAad = "DittoMac vault wrap v1"` | `LegacyNames.cs:18`, used by `Vault/VaultCrypto.cs:45` | Vault keys wrapped before the rename still unlock, then are re-wrapped | `VaultTests.KeyWrappedBeforeTheRenameOpensAndIsUpgraded`; `HistoryImportLegacyNamesTests.CategoryA_FormerAppNames_AreUnchanged` | Locked notes created before 2.0.1 can't be unlocked |
-| `LegacyNames.VaultVerifierLabel = "DittoMac vault verifier v1"` | `LegacyNames.cs:19`, used by `VaultCrypto.cs:46` | Same, password verifier | same as above | Same |
-| `LegacyNames.NoteSourceApp = "io.github.dittomac.note"` | `LegacyNames.cs:23`, used by `Store/ClipStore.cs:156` | Sticky notes written before the rename get the current marker when the database opens | `ClipStoreTests.NoteMarkersFromBeforeTheRenameAreUpgradedOnOpen`; `AccountSyncUpgradeTests.T_U1_OldDatabaseMigratesAdditively_OldReaderStillWorks_FolderSyncUnchanged`; `HistoryImportLegacyNamesTests` | Old sticky notes stop being notes |
-| `LegacyNames.ImportOfferedSettingKey = "DittoImportOffered"` | `LegacyNames.cs:26`, used by `ClipFox.App/Services/UiSettings.cs:138` | `app-settings.json` key of older Windows builds: read once, then dropped | `HistoryImportLegacyNamesTests.CategoryA_FormerAppNames_AreUnchanged` (constant; the App-side read has no Core test) | The "import your history?" offer appears again once for users who had dismissed it |
+| `LegacyNames.SyncFolderName = "DittoMac Sync"` | `windows/src/ClipFox.Core/Legacy/LegacyNames.cs:14`, used by `Sync/SyncFolder.cs:13` | Cloud-sync sub-folder created before 2.0.1 is renamed once to `ClipFox Sync` | `SyncTests.LegacyNamedFolderIsRenamedOnce`; `HistoryImportLegacyNamesTests.CategoryA_FormerAppNames_AreUnchanged`; literal: `LegacyNameLiteralTests.SyncFolder_WithTheLiteralFormerName_IsRenamedOnce` | Sync from an older install starts from an empty folder; old snapshots are orphaned |
+| `LegacyNames.VaultWrapAad = "DittoMac vault wrap v1"` | `LegacyNames.cs:18`, used by `Vault/VaultCrypto.cs:45` | Vault keys wrapped before the rename still unlock, then are re-wrapped | `VaultCryptoTests.KeyWrappedBeforeTheRenameOpensAndIsUpgraded`; `HistoryImportLegacyNamesTests.CategoryA_FormerAppNames_AreUnchanged`; literal: `LegacyNameLiteralTests.VaultKey_WrappedWithTheLiteralFormerLabels_Unlocks_AndIsUpgraded` | Locked notes created before 2.0.1 can't be unlocked |
+| `LegacyNames.VaultVerifierLabel = "DittoMac vault verifier v1"` | `LegacyNames.cs:19`, used by `VaultCrypto.cs:46` | Same, password verifier | same as above (the literal test covers both labels) | Same |
+| `LegacyNames.NoteSourceApp = "io.github.dittomac.note"` | `LegacyNames.cs:23`, used by `Store/ClipStore.cs:156` | Sticky notes written before the rename get the current marker when the database opens | `ClipStoreTests.NoteMarkersFromBeforeTheRenameAreUpgradedOnOpen`; `AccountSyncUpgradeTests.T_U1_OldDatabaseMigratesAdditively_OldReaderStillWorks_FolderSyncUnchanged`; `HistoryImportLegacyNamesTests`; literal: `LegacyNameLiteralTests.StickyNoteRows_WithTheLiteralFormerMarker_AreUpgradedOnOpen` | Old sticky notes stop being notes |
+| `LegacyNames.ImportOfferedSettingKey = "DittoImportOffered"` | `LegacyNames.cs:26`, read by `LegacySettings.TakeImportOffered` (Core, `LegacyNames.cs`), which `ClipFox.App/Services/UiSettings.cs` `Normalize` calls | `app-settings.json` key of older Windows builds: read once, then dropped | `HistoryImportLegacyNamesTests.CategoryA_FormerAppNames_AreUnchanged` (constant); literal JSON fixtures: `LegacyNameLiteralTests.LegacyImportOfferedKey_True_IsCarriedOver_AndRemoved`, `LegacyImportOfferedKey_NotTrue_IsDropped_WithoutSettingTheFlag`, `LegacyImportOfferedKey_Absent_ChangesNothing`, `BothKeysPresent_TheFlagIsTheirOr_AndTheLegacyKeyIsRemoved`, `LegacyImportOfferedKey_IsReadOnce_Idempotent` (the one-line App call itself is compiled, not executed, on the Windows dev PC) | The "import your history?" offer appears again once for users who had dismissed it |
 | `LegacyNames.preferencesDomain = "io.github.dittomac.DittoMac"` | `Sources/ClipFoxCore/LegacyNames.swift:11`, used by `Sources/ClipFox/App/LegacyMigrator.swift:43,79` | Former bundle id / preferences domain, read once to carry settings over | `PreferenceMigrationTests.copiesOnlyUnsetKeysAndSkipsIdentityKeys` (migration logic; the domain string itself is used only in the App target) — macOS CI | Settings of a DittoMac install are not carried over |
 | `LegacyNames.supportFolderName = "DittoMac"` | `LegacyNames.swift:13` | Former Application Support folder, moved once | `SupportFolderMigrationTests.movesTheWholeFolderKeepingPermissions` (via `makeLegacyFolder`) — macOS CI | History and settings of a DittoMac install are not found |
 | `LegacyNames.databaseFileName = "Ditto.db"` | `LegacyNames.swift:15` | ClipFox for Mac's own database file name up to 2.0.0 (renamed to `ClipFox.db` with its `-wal`/`-shm`) | `DatabaseFileUpgradeTests.renamesTheLegacyDatabaseWithItsSidecars`, `renamedDatabaseKeepsItsClips` — macOS CI | Upgraded Macs start with an empty history |
 | `LegacyNames.keychainService = "io.github.dittomac"` | `LegacyNames.swift:17` | Keychain items (sync / Friends passphrases, upload secrets) copied once to the new service | `KeychainUpgradeTests.legacyItemIsCopiedVerifiedAndKept` — macOS CI | Passphrases and upload secrets are lost on upgrade |
 | `LegacyNames.vaultKeychainService = "io.github.dittomac.vault"` | `LegacyNames.swift:19`, used by `Sources/ClipFox/Services/VaultService.swift:33` | Vault key Keychain item copied once | Same upgrade code path as `keychainService` (`KeychainUpgradeTests`) — macOS CI | Vault key not found; locked notes unreadable |
 | `LegacyNames.syncFolderName = "DittoMac Sync"` | `LegacyNames.swift:21` | Same as the Windows constant | `SyncFolderUpgradeTests.legacySyncFolderIsRenamedOnce` and the four tests after it — macOS CI | Same as Windows |
-| `LegacyNames.vaultWrapLabel` / `vaultVerifierLabel` | `LegacyNames.swift:23,25` | Same as the Windows constants | `VaultUpgradeTests.legacyWrappedKeyStillUnlocksAndIsUpgraded` — macOS CI | Same as Windows |
+| `LegacyNames.vaultWrapLabel` / `vaultVerifierLabel` | `LegacyNames.swift:23,25` | Same as the Windows constants | `VaultLabelUpgradeTests.legacyWrappedKeyStillUnlocksAndIsUpgraded` — macOS CI | Same as Windows |
 | `LegacyNames.stickyNoteSourceApp = "io.github.dittomac.note"` | `LegacyNames.swift:27` | Same as the Windows constant | `legacyNoteRowsGetTheCurrentMarkerOnOpen`, `fixUpCountsChangedRows` — macOS CI | Same as Windows |
 | `LegacyNames.themeFormatID = "dittomac-theme"` | `LegacyNames.swift:29` | Theme files saved before the rename are rewritten | `themeFilesUseTheClipFoxFormatOnly`, `savedLegacyThemeFilesAreRewritten` — macOS CI | Custom themes disappear |
 | `LegacyNames.darkerThemeName = "DarkerDitto"` | `LegacyNames.swift:31` | Stored selection of the built-in theme now called "Darker" | `storedThemeSelectionIsUpgraded` — macOS CI | The chosen dark theme resets |
 | `LegacyNames.migrationFlagKey = "migratedFromDittoMac"` | `LegacyNames.swift:33` | 2.0.0 recorded the completed hand-over under this key | `handOverRecordedByAnEarlierVersionCountsAsDone`, `copiesOnlyUnsetKeysAndSkipsIdentityKeys` — macOS CI | The hand-over runs again after an upgrade from 2.0.0 |
 
 Swift tests live in `Tests/ClipFoxCoreTests/LegacyUpgradeTests.swift` and run only on the macOS CI job (no Swift
-toolchain on the Windows dev PC).
+toolchain on the Windows dev PC). On Windows, `LegacyNamesAuditTests.SwiftLegacyName_IsPresentExactly_TextPinNotAMacOsRun`
+reads `Sources/ClipFoxCore/LegacyNames.swift` as text and pins each of the 12 literals above. It is a text pin against
+accidental edits, not a macOS execution.
 
 ### Category B — another product's public data and format names (interoperability)
 
