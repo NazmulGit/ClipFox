@@ -1,0 +1,68 @@
+# CF-SEC1 candidate secret-scan policy (replaces the rejected folder-wide allowlist).
+# Default gitleaks rules stay ON. Each block exempts ONE vector file, ONE rule, and ONLY the exact synthetic values that were
+# re-derived from public labels (docs/sync-vectors/README.md + generator labels). A new, changed or planted value is still reported.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "CF-SEC1 synthetic vector values in docs/sync-vectors/join.json (1 distinct, 12-char head + 12-char tail + exact length)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/sync-vectors/join\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^1cdeac028f5c.{40}96be59f346c1$''',
+]
+
+[[allowlists]]
+description = "CF-SEC1 synthetic vector values in docs/sync-vectors/keys.json (7 distinct, 12-char head + 12-char tail + exact length)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/sync-vectors/keys\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^398110b27060.{40}65bc5ccb95ae$''',
+  '''^3bb1bfb1d7c6.{40}9d714ff8a259$''',
+  '''^5658215a6569.{40}2d99081c23b1$''',
+  '''^590b9fa292cb.{40}abfeca26aa46$''',
+  '''^79eb43130881.{40}00af9fb7256b$''',
+  '''^9db49347b1ff.{40}ae9931a6ad20$''',
+  '''^a3990850c8ab.{40}9b164a3ea0d0$''',
+]
+
+[[allowlists]]
+description = "CF-SEC1 synthetic vector values in docs/sync-vectors/negative.json (2 distinct, 12-char head + 12-char tail + exact length)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/sync-vectors/negative\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^a03805d29bd3.{40}c7767b308377$''',
+  '''^a3990850c8ab.{40}9b164a3ea0d0$''',
+]
+
+[[allowlists]]
+description = "CF-SEC1 synthetic vector values in docs/sync-vectors/wraps.json (8 distinct, 12-char head + 12-char tail + exact length)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/sync-vectors/wraps\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^1fd4d60966fd.{40}e064e6903df3$''',
+  '''^43ae6e7b7221.{40}aa53fef6c947$''',
+  '''^UOMQ\-QUGI\-VO.{40}NR\-MSR6\-UDIK$''',
+  '''^a3990850c8ab.{40}9b164a3ea0d0$''',
+  '''^b13a4bd313d7.{40}ab82e24ad7c0$''',
+  '''^c95aaf30c2d6.{40}a17aa011a7bf$''',
+  '''^dbdd840011b9.{40}f47ac372ef13$''',
+  '''^dffe328ac508.{40}5b3868ff306a$''',
+]
+
+
+[[allowlists]]
+description = "CF-X1b reviewed test-only account-sync fixtures (path-only, three exact files; carried over from 619be8c)"
+paths = [
+  '''^windows/tests/ClipFox\.Core\.Tests/AccountSyncFilterTests\.cs$''',
+  '''^windows/tests/ClipFox\.Core\.Tests/AccountSyncCryptoTests\.cs$''',
+  '''^windows/tests/ClipFox\.Core\.Tests/Fixtures/account-sync/cfit-v1-vectors\.json$''',
+]
