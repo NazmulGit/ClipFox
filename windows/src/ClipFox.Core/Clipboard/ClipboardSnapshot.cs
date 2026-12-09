@@ -1,4 +1,4 @@
-// Windows clipboard snapshot model, shared by the app (real Win32 clipboard) and the tests (in-memory fake source).
+﻿// Windows clipboard snapshot model, shared by the app (real Win32 clipboard) and the tests (in-memory fake source).
 // Format ids and names: https://learn.microsoft.com/windows/win32/dataxchg/standard-clipboard-formats
 namespace ClipFox.Core;
 
@@ -111,6 +111,8 @@ public sealed class ClipboardSnapshot
     public List<(string Name, uint Id, byte[] Data)> CustomFormats { get; } = new();
     /// <summary>Why a "Shell IDList Array"-only copy was not recorded (no item has a file-system path).</summary>
     public string? ShellIdListSkip;
+    /// <summary>Why a metafile-only copy (CF_ENHMETAFILE / CF_METAFILEPICT) was not recorded (MetafileSkipReasons), else null.</summary>
+    public string? MetafileSkip;
     /// <summary>Image representations in decoder-chain order (PNG, CF_DIBV5, CF_DIB, JPEG, GIF / TIFF, CF_BITMAP).</summary>
     public List<ImageCandidate> Images { get; } = new();
     public List<string>? Files;
@@ -149,4 +151,15 @@ public sealed class ClipboardSnapshot
         if (ImageListed && Images.Count == 0) return "image formats are listed but no image data was returned yet";
         return null;
     }
+}
+
+/// <summary>Fixed, content-free reasons a metafile-only copy was not recorded (capture diagnostics). docs/kb/rich-formats.md F15.</summary>
+public static class MetafileSkipReasons
+{
+    /// <summary>Only CF_METAFILEPICT was listed and Windows returned no synthesized CF_ENHMETAFILE for it. The old-style
+    /// metafile handle is never read directly (platform-limited: ClipFox keeps metafiles as EMF only).</summary>
+    public const string PictWithoutEmf = "CF_METAFILEPICT: Windows supplied no enhanced metafile for it; old-style metafile handles are not read directly";
+    public const string NoEmfData = "CF_ENHMETAFILE: listed but no data was returned";
+    public const string TooLarge = "CF_ENHMETAFILE: larger than the metafile limit";
+    public const string InvalidEmf = "CF_ENHMETAFILE: no valid EMF header";
 }

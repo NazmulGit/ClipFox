@@ -1,4 +1,4 @@
-// Stored Windows clipboard format NAME + bytes (as another clipboard manager keeps them) -> ClipFox format types.
+﻿// Stored Windows clipboard format NAME + bytes (as another clipboard manager keeps them) -> ClipFox format types.
 // Names: standard formats by their CF_* names, others by their registered name
 // (https://learn.microsoft.com/windows/win32/dataxchg/standard-clipboard-formats). See docs/kb/rich-formats.md (D02).
 using System.Buffers.Binary;
@@ -47,6 +47,10 @@ internal static class WindowsFormatMapping
             case "GIF" or "image/gif": return (SourceFormatKind.Gif, null);
             case "CF_TIFF" or "TIFF" or "image/tiff": return (SourceFormatKind.Tiff, null);
             case "CF_HDROP": return (SourceFormatKind.HDrop, null);
+            // Metafiles (F15): what another manager stored for these handle-based formats is unverified, and rendering
+            // needs GDI (App side). Always skipped and counted, also with custom formats on; never kept as raw bytes.
+            case "CF_ENHMETAFILE" or "CF_METAFILEPICT" or "CF_DSPENHMETAFILE" or "CF_DSPMETAFILEPICT":
+                return (SourceFormatKind.Skip, ImportSkipReasons.UnsupportedFormat);
         }
         if (name.StartsWith("CF_", StringComparison.Ordinal) && WinFormats.StandardId(name) is null)
             return (SourceFormatKind.Skip, ImportSkipReasons.UnsupportedFormat);

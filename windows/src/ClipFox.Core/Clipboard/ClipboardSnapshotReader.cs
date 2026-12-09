@@ -1,4 +1,4 @@
-// Reads one open clipboard into a ClipboardSnapshot. Pure logic over IClipboardSource: no Win32 calls here, so the
+﻿// Reads one open clipboard into a ClipboardSnapshot. Pure logic over IClipboardSource: no Win32 calls here, so the
 // format choices, ignore markers and size caps are covered by unit tests with synthetic data.
 namespace ClipFox.Core;
 
@@ -105,13 +105,25 @@ public static class ClipboardSnapshotReader
         // else ClipFox records: Office text copies also offer a metafile, and those must stay text clips.
         if (o.ReadMetafiles && nothingElse && (snap.Formats.Contains(ClipboardFormatIds.CF_ENHMETAFILE) || snap.Formats.Contains(ClipboardFormatIds.CF_METAFILEPICT)))
         {
+            // Only CF_ENHMETAFILE is ever requested. For a CF_METAFILEPICT-only copy Windows synthesizes it (Synthesized
+            // Clipboard Formats); the METAFILEPICT handle (a GDI HMETAFILE inside an HGLOBAL) is never read or kept.
+            bool enhListed = snap.Formats.Contains(ClipboardFormatIds.CF_ENHMETAFILE);
             var emf = src.ReadEnhMetafile(Math.Min(imageCap, Emf.MaxEmfBytes), out bool big);
-            if (big) o.Note?.Invoke("CF_ENHMETAFILE: larger than the metafile limit; not read");
+            if (big)
+            {
+                o.Note?.Invoke("CF_ENHMETAFILE: larger than the metafile limit; not read");
+                snap.MetafileSkip = MetafileSkipReasons.TooLarge;
+            }
             else if (emf is not null)
             {
-                if (Emf.Probe(emf) is null) o.Note?.Invoke($"CF_ENHMETAFILE: {emf.Length} bytes without a valid EMF header; not used");
+                if (Emf.Probe(emf) is null)
+                {
+                    o.Note?.Invoke($"CF_ENHMETAFILE: {emf.Length} bytes without a valid EMF header; not used");
+                    snap.MetafileSkip = MetafileSkipReasons.InvalidEmf;
+                }
                 else { snap.EnhMetafile = emf; snap.TotalBytes += emf.Length; }
             }
+            else snap.MetafileSkip = enhListed ? MetafileSkipReasons.NoEmfData : MetafileSkipReasons.PictWithoutEmf;
         }
 
         if (o.KeepAllFormats) ReadCustomFormats(src, snap, o, cap);

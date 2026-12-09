@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Threading;
 using System.Windows.Threading;
 using ClipFox.App.Infrastructure;
@@ -245,6 +245,7 @@ internal sealed class ClipboardMonitor : IDisposable
                 }
                 else CaptureDiagnostics.Record(trigger, formatNames,
                     snap.ShellIdListSkip is { } shellSkip ? $"skipped: {shellSkip}"
+                    : snap.MetafileSkip is { } metaSkip ? $"skipped: {metaSkip}"
                     : snap.ImageListed ? "skipped: image formats are listed but no image data could be read" : "skipped: no format ClipFox records",
                     Snapshot(notes));
                 return;
