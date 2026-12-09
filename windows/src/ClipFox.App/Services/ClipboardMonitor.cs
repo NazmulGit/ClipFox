@@ -138,7 +138,7 @@ internal sealed class ClipboardMonitor : IDisposable
         catch (Exception ex)
         {
             Log.Error("Capture failed", ex);
-            CaptureDiagnostics.Record(trigger, "", $"failed: {ex.GetType().Name}: {ex.Message}");
+            CaptureDiagnostics.Record(trigger, "", $"failed: {ex.GetType().Name} (0x{ex.HResult:X8})"); // G7 R1b: no exception message
         }
     }
 
