@@ -30,7 +30,7 @@ public class ParityMetafilePictTests
         Assert.Null(snap.EnhMetafile);
         Assert.Equal(MetafileSkipReasons.PictWithoutEmf, snap.MetafileSkip);
         Assert.DoesNotContain(ClipboardFormatIds.CF_METAFILEPICT, cb.Reads);
-        var built = SnapshotConvert.Convert(snap, 500, _ => null);
+        var built = SnapshotConvert.Convert(snap, 500, null);
         Assert.Empty(built.Formats);   // nothing stored: no raw handle, no placeholder
     }
 
