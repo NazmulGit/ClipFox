@@ -13,6 +13,11 @@ internal static class Log
     private static string? _file;
     private static bool _disabled;
 
+    /// <summary>G7 R6: file logging is opt-in (UiSettings.DiagnosticLogging, off by default). Off: no log line and no
+    /// crash report is written to disk.</summary>
+    public static bool FileLogging { get; private set; }
+    public static void SetFileLogging(bool on) => FileLogging = on;
+
     public static void Init()
     {
         try
@@ -41,7 +46,7 @@ internal static class Log
 
     private static void Write(string level, string message)
     {
-        if (_disabled || _file is null) return;
+        if (_disabled || _file is null || !FileLogging) return;
         try
         {
             lock (Gate)
@@ -56,6 +61,7 @@ internal static class Log
     /// <summary>Writes a crash report (exception chain with stack traces, no clip data) and returns its path.</summary>
     public static string? WriteCrash(string source, Exception? ex)
     {
+        if (!FileLogging) return null;
         try
         {
             Directory.CreateDirectory(Paths.LogDir);

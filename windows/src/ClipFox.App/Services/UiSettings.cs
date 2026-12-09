@@ -27,6 +27,10 @@ public sealed class UiSettings
     /// </summary>
     public bool SkipNoHistoryCopies { get; set; }
 
+    // diagnostics
+    /// <summary>G7 R6: write the diagnostic log and crash reports to %LOCALAPPDATA%\ClipFox\logs. Off by default.</summary>
+    public bool DiagnosticLogging { get; set; }
+
     // quick paste
     public string PopupPosition { get; set; } = "Caret"; // Caret | Cursor | Previous
     public int? PopupX { get; set; }

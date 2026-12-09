@@ -48,6 +48,7 @@ public partial class App : Application
         }
         AppServices.Settings = AppSettings.Load(Paths.SettingsPath);
         AppServices.Ui = UiSettings.Load(Paths.UiSettingsPath);
+        Log.SetFileLogging(AppServices.Ui.DiagnosticLogging); // G7 R6
         try
         {
             AppServices.Store = new ClipStore(Paths.DatabasePath);
