@@ -231,10 +231,49 @@ Settings › Advanced › "Skip copies that apps keep out of Windows clipboard h
   "Shell IDList Array: none of the N items has a file-system path".
 - Virtual files and registered app formats while their opt-in settings are off.
 - `TYMED_ISTORAGE` virtual files (only HGLOBAL and IStream contents are read).
-- Old-style metafiles (`CF_METAFILEPICT`) and handles that are not memory (bitmaps other than `CF_BITMAP`, palettes,
-  GDI objects) as custom formats.
+- Old-style metafiles (`CF_METAFILEPICT`) are never read as such (see F15 below), and handles that are not memory
+  (bitmaps other than `CF_BITMAP`, palettes, GDI objects) are never kept as custom formats.
 
 A copy made only of these is logged in Clipboard diagnostics as "no format ClipFox records".
+
+### F15: `CF_METAFILEPICT` (decision: platform-limited, captured through the synthesized EMF)
+What the code does (`ClipboardSnapshotReader`, `ClipboardIO.ReadEnhMetafile`, `MetafileCapture`):
+- A metafile is used only when the copy carries nothing else ClipFox records. Office text copies also offer a
+  metafile, and they stay text clips.
+- When `CF_ENHMETAFILE` or `CF_METAFILEPICT` is listed, ClipFox asks only for `CF_ENHMETAFILE` and copies its bits with
+  `GetEnhMetaFileBits`. The handle belongs to the clipboard and is never deleted or kept.
+- For a copy that offers only `CF_METAFILEPICT`, Windows synthesizes `CF_ENHMETAFILE` from it ("Synthesized Clipboard
+  Formats", https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats#synthesized-clipboard-formats). That
+  copy is therefore stored like any EMF: a PNG rendering plus the raw EMF (up to 8 MiB). Paste with Original writes
+  `CF_ENHMETAFILE` back, and Windows synthesizes `CF_METAFILEPICT` again for programs that ask for it.
+- The `METAFILEPICT` structure (`mm`, `xExt`, `yExt`, `hMF`) is never read. Its `hMF` is a GDI handle owned by the
+  clipboard, and reading it with `GetMetaFileBitsEx` would duplicate what the synthesized EMF already gives.
+- When no usable EMF is returned, the copy is not recorded, and diagnostics show a fixed reason
+  (`MetafileSkipReasons`) instead of the generic text:
+  - Windows did not synthesize one for a `CF_METAFILEPICT`-only copy;
+  - `CF_ENHMETAFILE` was listed without data;
+  - the EMF is larger than the metafile limit;
+  - the EMF has no valid header.
+
+  The reason never contains sizes or handle values.
+
+Why option (b) and not reading `CF_METAFILEPICT` directly: it adds no content, because a WMF converts to the same EMF
+the system already provides. It would also add a code path that handles another program's GDI handle and its WMF size
+fields, which can be wrong.
+
+Tests: `ParityMetafilePictTests` (synthesized-EMF capture with the METAFILEPICT handle never read; each skip reason;
+metafile next to text not read) and `ParityShellMetafileTests.F15_*` (rendering, paste-back). The GDI rendering and the
+real synthesis are App / Win32 code, not executed on the build host.
+
+### Test coverage of single rows (CF-D02B)
+| Row | Named Core test (Core part only) | Not executed on the build host |
+|---|---|---|
+| F09 JPEG (`JFIF`, `image/jpeg`) | `ParityRowTests.F09_JpegOnlyCopy_IsCaptured_AndStoredAsJpeg`, `F09_PngNextToJpeg_WinsAndTheJpegIsNotRead`, `F09_JpegIsPreferredOverGifAndTiff_AndIsNotTakenFromAFakeSignature` | WIC / GDI+ decode to PNG (`ImageCapture`, App); the test uses the App's raw-JPEG fallback rule as a fake decoder |
+| C04 `CanUploadToCloudClipboard = 0` | `ParityRowTests.C04_NoCloudCopy_IsStored_FlaggedNoCloud_AndAccountSyncNeverSendsIt`, `C04_CopyWithoutTheMarker_OrWithValueOne_IsNotFlagged` | the one-line `SetNoCloud` call in `ClipboardMonitor` (App); the test performs the same step |
+| P02 plain-text paste, per-app list | `ParityRowTests.P02_*` | the global text-only hotkey and the target-window lookup (`PasteService`, App) |
+| U04 formats list + delete format | `ParityRowTests.U04_*` (store part) | the Properties dialog list, its "at least one format" rule and confirmation (App UI) |
+| C06 change detection | none: the listener, polling fallback, debounce and the "queued while capturing" rule live in `ClipboardMonitor` (App, Win32 + WPF dispatcher) | all of it; evidence needs a Windows CI self-test or a physical run |
+| U09 drag clips out | none: `DragOut.Build` builds a WPF `DataObject` and stages files (App) | all of it; evidence needs an App UI test on a desktop session |
 
 ### Rollback
 **Clipboard parity (this release, CF-I0).** No table, column or index is added and the database stays at
@@ -281,7 +320,24 @@ be imported and is refused with a message.
 | `image/png`; `JFIF` / `image/jpeg`; `GIF` / `image/gif`; `CF_TIFF` / `TIFF` / `image/tiff` | `public.png`; `public.jpeg`; `com.compuserve.gif`; `public.tiff` as stored | new; only with the right file signature (for `image/png` also an IHDR size within the same limits), and only when no image above was used (chain PNG → DIBV5 → DIB → JPEG → GIF → TIFF) |
 | `CF_HDROP` | `public.file-url` (`\n`-joined `file://` URLs) | new. **Path list only**: the listed files are never opened, checked or copied. ANSI lists are read as Windows-1252 (the source PC's code page is unknown). Lists stored larger than 8 MiB are skipped unread (`blob-too-large`). Refused (`malformed-file-list`): bad DROPFILES offsets, empty lists, lists that reach 1 000 000 entries, paths longer than 32 767 characters or with control characters, lists without an absolute path. A clip without a description gets one from its first 512 file names |
 | Registered app formats and `CF_SYLK`, `CF_DIF`, `CF_PENDATA`, `CF_RIFF`, `CF_WAVE` | `com.clipfox.win.<name>` byte for byte | new, **opt-in** (`ImportOptions.KeepCustomFormats`, default off: `custom-format-disabled`). Same rules as "Keep all clipboard formats": never other managers' internal formats (names starting with `Ditto`), privacy / password-manager markers, drag-and-drop state, formats ClipFox already reads, the user's excluded patterns (`excluded-format`); 16 MiB per format, 32 formats and 32 MiB per clip (`custom-cap`). **Local-only**: never synced or sent (same filter as capture) |
-| `CF_ENHMETAFILE`, `CF_METAFILEPICT`, `CF_BITMAP`, `CF_PALETTE`, `CF_OEMTEXT`, `CF_LOCALE`, `CF_DSP*`, `CF_OWNERDISPLAY`, other `CF_*` | not imported (`unsupported-format`) | GDI handles or data with no documented stored layout; text comes from the Unicode/ANSI text |
+| `CF_ENHMETAFILE`, `CF_METAFILEPICT`, `CF_DSPENHMETAFILE`, `CF_DSPMETAFILEPICT` | not imported (`unsupported-format`), also with custom formats on | listed explicitly in `WindowsFormatMapping.Classify` (F15). What another manager stored for these handle-based formats is unverified, and rendering needs GDI (App side). Never kept as raw bytes. Tested by `HistoryImportMetafileTests` |
+| `CF_BITMAP`, `CF_PALETTE`, `CF_OEMTEXT`, `CF_LOCALE`, other `CF_DSP*`, `CF_OWNERDISPLAY`, other `CF_*` | not imported (`unsupported-format`) | GDI handles or data with no documented stored layout; text comes from the Unicode/ANSI text |
+
+**In the App (CF-D02B).** The welcome offer and the Settings button both open the same confirm dialog. Its check box
+"Also keep custom clipboard formats (local only, never synced)" starts **unchecked**.
+
+- **Decision:** the box does not follow the live "Keep all clipboard formats" setting. That setting decides what
+  future copies keep, while an import brings in years of another app's private format data at once, so the user has
+  to agree to it at import time.
+- The import uses the same "Never keep these formats" list as live capture, taken when the import starts.
+- A progress window with a Cancel button runs while the import works. Clips imported before a cancel are kept.
+- The result notification is `ImportSummary.ToUserMessage()`.
+- A failure shows a fixed text without the path: the rejection's own text, "not found", "not a supported clipboard
+  history", or a general text.
+- All of these decisions are in Core `ImportPlan` (`ImportPlanTests`, including an end-to-end import of a synthetic
+  source). `App.xaml.cs` is a thin shell around it; `AppImportWiringSourcePinTests` pins it as a source-text check
+  (not a UI test).
+- The WPF dialogs are compiled, not executed, on the build host.
 
 **Safety.** The chosen file is opened read-only and nothing is created or changed beside it: the header is read
 first (SQLite only; `.mdb` refused); a WAL-mode database is opened with SQLite's `immutable` flag when it has no
@@ -297,6 +353,15 @@ text is empty, the group name is empty); format names are read only as short TEX
 an oversized TEXT value is never read into memory. Extra format rows beyond the per-clip limit are only counted. A
 WAL-mode file is opened through a `file:` URI built from the plain path (`\?\` prefixes removed; UNC paths as
 `file:////server/share/...`); UNC paths were not tested against a real share.
+
+Read-only is enforced by three independent layers, each pinned by its own test (`HistoryImportOpenModeTests`):
+- the open flags (`SqliteOpenMode.ReadOnly`);
+- the `file:` URI's `mode=ro` (since CF-D02B rollback-journal files use it too; WAL files keep `mode=ro&immutable=1`);
+- `PRAGMA query_only`.
+
+Writes on the importer's own connection fail with SQLITE_READONLY even after `PRAGMA query_only = OFF`. A source with a
+hot rollback journal (an interrupted write) is refused (`NeedsRecovery`) and left untouched; a read-write open would
+roll the journal back into the file.
 
 **Summary.** `ImportSummary` counts imported clips, created groups, duplicates and skipped clips per reason
 (`no-usable-format`, `locked-clip`, `undecodable-image`, `image-too-large`, `blob-too-large`, `malformed-file-list`,

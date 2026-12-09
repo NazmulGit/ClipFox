@@ -21,6 +21,20 @@ All notable changes to ClipFox are recorded here. The format follows
   clips inside groups are still imported again on a second run, as before.
 - Build warning CS8600 in `FileUrls.ToPath` fixed (no behaviour change).
 
+### Added/Fixed (Windows Ditto import, follow-up CF-D02B)
+- **Import dialog**: the import now asks, unchecked by default, whether to "Also keep custom clipboard formats (local
+  only, never synced)". It no longer depends on the "Keep all clipboard formats" setting. The import uses the same
+  "Never keep these formats" list as capture, can be cancelled from a progress window, and shows the summary's
+  counts. Errors show a fixed message without the file path.
+- **Read-only open**: databases without WAL are now also opened through a read-only `file:` URI (`mode=ro`), in
+  addition to the read-only open flag. A database with an unfinished write (hot journal) is refused and left
+  untouched.
+- **Metafiles (F15)**: a copy that offers only an old-style metafile (`CF_METAFILEPICT`) is captured through the
+  enhanced metafile Windows makes from it, as before. When none can be had, Clipboard diagnostics now give a specific
+  reason instead of "no format ClipFox records". Metafile rows in an imported history are skipped and counted.
+- Docs: `docs/kb/b7-provenance.md` (provenance statement, upstream-reference register, asset inventory). Two
+  covering-test names in `docs/kb/legacy-compat.md` were corrected.
+
 ### Fixed (Windows)
 - **File copies**:
   - Copies whose paths use the extended-length form (`\\?\C:\...`, `\\?\UNC\...`) are recorded; before, the whole
