@@ -23,9 +23,10 @@ Dependency graph, checked on 2026-12-10 against ios/project.yml and every Swift 
 - ClipFoxSyncCore (static library, linked into ClipFoxMobileCore, never embedded on its own) is
   first-party ClipFox code under the same licence: the account-sync sources of the repository's own
   Sources/ClipFoxCore (the AccountSync folder and the files it needs), referenced from ios/project.yml and
-  compiled for iOS, not copied. It uses only Foundation, CryptoKit, CommonCrypto, Compression, Security,
-  ImageIO and SQLite3 from the iOS SDK. It contains no network code (UploadEngine.swift and ShareLinks.swift
-  are not part of it).
+  compiled for iOS, not copied. It uses only Foundation, CryptoKit, CommonCrypto, Compression, Security
+  and SQLite3 from the iOS SDK. It contains no network code (UploadEngine.swift and ShareLinks.swift are not
+  part of it). ContentSafety.swift is not compiled for iOS (macOS-only XMLNode); the one constant the sync
+  sources need is in ios/ClipFoxSyncCoreShims/ImageProbeLimits.swift.
 - ClipFoxMobileCoreTests (unit tests, not shipped) depends on ClipFoxMobileCore and XCTest.
 - ios/project.yml declares no Swift packages, and there is no Package.swift, Package.resolved, Podfile,
   Cartfile or binary framework under ios/. The repository-root Package.swift builds the macOS app only, is

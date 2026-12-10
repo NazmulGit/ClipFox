@@ -29,7 +29,8 @@ targets:
   # Account sync core shared with macOS (CF-SM1): the repository's own Sources/ClipFoxCore files, REFERENCED from
   # here (not copied) and compiled for iOS as a static library that is linked only into ClipFoxMobileCore.framework
   # (so the app still embeds exactly one framework). Only the AccountSync folder and the files it depends on are
-  # listed: no network code (UploadEngine.swift / ShareLinks.swift are not part of it) and nothing macOS-only.
+  # listed: no network code (UploadEngine.swift / ShareLinks.swift are not part of it) and nothing macOS-only
+  # (ContentSafety.swift is replaced by ClipFoxSyncCoreShims/ImageProbeLimits.swift).
   ClipFoxSyncCore:
     type: library.static
     platform: iOS
@@ -39,7 +40,6 @@ targets:
       - path: ../Sources/ClipFoxCore/BeautifyLayout.swift
       - path: ../Sources/ClipFoxCore/CRC32.swift
       - path: ../Sources/ClipFoxCore/ClipStore.swift
-      - path: ../Sources/ClipFoxCore/ContentSafety.swift
       - path: ../Sources/ClipFoxCore/CopyRules.swift
       - path: ../Sources/ClipFoxCore/LegacyNames.swift
       - path: ../Sources/ClipFoxCore/Models.swift
@@ -50,6 +50,9 @@ targets:
       - path: ../Sources/ClipFoxCore/ThemeData.swift
       - path: ../Sources/ClipFoxCore/UpgradingKeychain.swift
       - path: ../Sources/ClipFoxCore/Vault.swift
+      # ContentSafety.swift is NOT compiled for iOS (its HTML sanitizer uses macOS-only XMLNode); the one constant
+      # the sync sources need comes from this iOS-owned shim.
+      - path: ClipFoxSyncCoreShims
     settings:
       base:
         PRODUCT_NAME: ClipFoxSyncCore
