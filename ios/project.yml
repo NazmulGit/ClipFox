@@ -75,7 +75,11 @@ targets:
       - path: NOTICE.md
         buildPhase: resources
     dependencies:
+      # XcodeGen links static-library dependencies only into executables by default; link it into this
+      # framework explicitly (nothing to embed: a static library is copied into the framework binary).
       - target: ClipFoxSyncCore
+        link: true
+        embed: false
     settings:
       base:
         OTHER_LDFLAGS: ["$(inherited)", "-lsqlite3"]
