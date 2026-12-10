@@ -6,6 +6,7 @@ import SwiftUI
 
 struct HistoryListView: View {
     @EnvironmentObject private var model: HistoryViewModel
+    @EnvironmentObject private var sync: MobileSyncViewModel
     @State private var showSettings = false
 
     var body: some View {
@@ -94,6 +95,7 @@ struct HistoryListView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
                     .environmentObject(model)
+                    .environmentObject(sync)
             }
         }
     }

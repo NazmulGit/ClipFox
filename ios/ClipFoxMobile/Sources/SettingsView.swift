@@ -1,4 +1,4 @@
-// ClipFox for iPhone - settings. Sync is shown as OFF: it is not part of this version.
+// ClipFox for iPhone - settings. Account sync is opt-in (default OFF) and has its own screen.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import ClipFoxMobileCore
@@ -6,6 +6,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var model: HistoryViewModel
+    @EnvironmentObject private var sync: MobileSyncViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDeleteAll = false
 
@@ -41,7 +42,11 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Sync", value: "Off")
+                    NavigationLink {
+                        AccountSyncSettingsView()
+                    } label: {
+                        LabeledContent("Account sync", value: sync.snapshot.isOn ? "On" : "Off")
+                    }
                 } header: {
                     Text("Sync")
                 } footer: {
@@ -81,7 +86,7 @@ struct SettingsView: View {
                 Section("Privacy") {
                     Text("ClipFox reads the clipboard only when you tap Paste. It never reads it in the background or when it opens.")
                     Text("Items you share to ClipFox from other apps are saved when you open ClipFox.")
-                    Text("History is encrypted on this iPhone with a key kept in the Keychain. There is no account, analytics or network access.")
+                    Text("History is encrypted on this iPhone with a key kept in the Keychain. There is no ClipFox account, server, analytics or network access. Account sync, if you turn it on, only writes encrypted files into a folder you choose.")
                     if !model.shareInboxAvailable {
                         Text("The Share extension's shared storage is not available in this build.")
                             .foregroundStyle(.secondary)

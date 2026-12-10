@@ -26,6 +26,38 @@ settings:
     ENABLE_BITCODE: NO
 
 targets:
+  # Account sync core shared with macOS (CF-SM1): the repository's own Sources/ClipFoxCore files, REFERENCED from
+  # here (not copied) and compiled for iOS as a static library that is linked only into ClipFoxMobileCore.framework
+  # (so the app still embeds exactly one framework). Only the AccountSync folder and the files it depends on are
+  # listed: no network code (UploadEngine.swift / ShareLinks.swift are not part of it) and nothing macOS-only.
+  ClipFoxSyncCore:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: ../Sources/ClipFoxCore/AccountSync
+      - path: ../Sources/ClipFoxCore/Appearance.swift
+      - path: ../Sources/ClipFoxCore/BeautifyLayout.swift
+      - path: ../Sources/ClipFoxCore/CRC32.swift
+      - path: ../Sources/ClipFoxCore/ClipStore.swift
+      - path: ../Sources/ClipFoxCore/ContentSafety.swift
+      - path: ../Sources/ClipFoxCore/CopyRules.swift
+      - path: ../Sources/ClipFoxCore/LegacyNames.swift
+      - path: ../Sources/ClipFoxCore/Models.swift
+      - path: ../Sources/ClipFoxCore/PasteboardPolicy.swift
+      - path: ../Sources/ClipFoxCore/SQLite.swift
+      - path: ../Sources/ClipFoxCore/SearchQuery.swift
+      - path: ../Sources/ClipFoxCore/SyncEngine.swift
+      - path: ../Sources/ClipFoxCore/ThemeData.swift
+      - path: ../Sources/ClipFoxCore/UpgradingKeychain.swift
+      - path: ../Sources/ClipFoxCore/Vault.swift
+    settings:
+      base:
+        PRODUCT_NAME: ClipFoxSyncCore
+        PRODUCT_MODULE_NAME: ClipFoxSyncCore
+        APPLICATION_EXTENSION_API_ONLY: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+
   ClipFoxMobileCore:
     type: framework
     platform: iOS
@@ -39,8 +71,11 @@ targets:
         buildPhase: resources
       - path: NOTICE.md
         buildPhase: resources
+    dependencies:
+      - target: ClipFoxSyncCore
     settings:
       base:
+        OTHER_LDFLAGS: ["$(inherited)", "-lsqlite3"]
         PRODUCT_NAME: ClipFoxMobileCore
         PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.core
         GENERATE_INFOPLIST_FILE: YES

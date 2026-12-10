@@ -1,8 +1,10 @@
 // ClipFox for iPhone - app entry point.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// No background modes, no launch-time pasteboard read, no polling. When the app becomes active it
-// only loads its own encrypted history and imports items the user shared through the Share sheet.
+// No background modes, no background task or refresh, no launch-time pasteboard read, no polling. When the
+// app becomes active it loads its own encrypted history, imports items the user shared through the Share
+// sheet and - only if the user turned account sync on - runs one sync round. When the scene leaves the
+// foreground, the sync gate closes: no sync operation runs until the app is active again.
 
 import ClipFoxMobileCore
 import SwiftUI
@@ -10,17 +12,28 @@ import SwiftUI
 @main
 struct ClipFoxApp: App {
     @StateObject private var model = HistoryViewModel.makeDefault()
+    @StateObject private var sync = MobileSyncViewModel.makeDefault()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             HistoryListView()
                 .environmentObject(model)
-                .onAppear { model.start() }
+                .environmentObject(sync)
+                .onAppear {
+                    model.start()
+                    sync.attach(history: model)
+                    // the window appears only in the foreground
+                    sync.foreground.isForeground = scenePhase == .active
+                }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 model.sceneBecameActive()
+                sync.attach(history: model)
+                sync.sceneBecameActive()
+            } else {
+                sync.sceneLeftForeground()
             }
         }
     }
@@ -52,6 +65,7 @@ extension ClipSource {
         case .pasteControl: return "Paste button"
         case .shareExtension: return "Share sheet"
         case .manual: return "Added in ClipFox"
+        case .accountSync: return "Your other device"
         }
     }
 }

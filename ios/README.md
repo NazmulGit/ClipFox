@@ -17,7 +17,15 @@ LICENSE and shows it in Settings > About > License. Bundle identifier: `com.clip
   evicted), 20 MB per clip, 250 MB total.
 - **Encrypted on the device**: AES-256-GCM with a key held in the Keychain (this device only, unlocked only),
   files written with complete Data Protection.
-- **Sync is OFF.** No account, no network code, no analytics, no background modes.
+- **Account sync (preview, OFF by default).** Settings > Account sync: consent screen first, then a folder you
+  pick with the system document picker (kept as a security-scoped bookmark), first-device setup with a recovery
+  key, join by safety-code approval or recovery key, approve / deny / remove devices (key rotation), manual
+  "Send to my devices" (default) or automatic sharing of new clips, selective text / links / images, size,
+  count and retention limits, sensitive-clip confirmation, Leave. End-to-end encrypted with the shared
+  ClipFoxCore AccountSync engine (CF-SM1). **Foreground only**: a round runs when you open ClipFox or tap
+  Sync now; nothing runs in the background, and iOS provides no background clipboard capture.
+  Test level: **simulator + CI only, not tested on a physical iPhone.**
+- No ClipFox account or server, no network code, no analytics, no background modes.
 
 Platform limits and the official Apple references: [docs/IOS_PLATFORM_LIMITS.md](docs/IOS_PLATFORM_LIMITS.md).
 
@@ -26,7 +34,8 @@ Platform limits and the official Apple references: [docs/IOS_PLATFORM_LIMITS.md]
 | Path | What |
 |---|---|
 | `project.yml` | XcodeGen spec (the `.xcodeproj` is generated, not committed) |
-| `ClipFoxMobileCore/` | Framework with all logic: models, caps, encryption, history store, share parsing, inbox, copy options, view model |
+| `ClipFoxMobileCore/` | Framework with all logic: models, caps, encryption, history store, share parsing, inbox, copy options, view model, account sync controller (`MobileAccountSync`, `MobileSyncViewModel`) |
+| `ClipFoxSyncCore` (target in `project.yml`) | Static library compiled from the repository's own `../Sources/ClipFoxCore/AccountSync` and the files it needs (referenced, not copied); linked only into `ClipFoxMobileCore` |
 | `ClipFoxMobileCoreTests/` | Unit tests (synthetic data, fake pasteboard; no real clipboard) |
 | `ClipFoxMobile/` | SwiftUI app (`ClipFox.app`), Info.plist, entitlements, privacy manifest |
 | `ClipFoxShare/` | Share extension (`ClipFoxShare.appex`) |

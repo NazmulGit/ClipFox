@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // An item enters the history only through a user action: the system Paste control (PasteButton /
-// UIPasteControl) or the ClipFox Share extension. There is no other intake path.
+// UIPasteControl), the ClipFox Share extension, or - only after the user turned account sync on and
+// tapped Sync now / opened the app - a clip received from one of the user's own trusted devices.
+// The clipboard is never read for sync.
 
 import CryptoKit
 import Foundation
@@ -22,6 +24,9 @@ public enum ClipSource: String, Codable, Sendable {
     case pasteControl
     case shareExtension
     case manual
+    /// Received from one of the user's own devices through account sync (opt-in, end-to-end encrypted).
+    /// Such clips are never sent out again.
+    case accountSync
 }
 
 /// One saved clip. Text and URL bodies are kept here (inside the encrypted index); image and file

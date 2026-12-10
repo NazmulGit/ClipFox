@@ -9,6 +9,7 @@ struct ClipDetailView: View {
     let itemID: UUID
 
     @EnvironmentObject private var model: HistoryViewModel
+    @EnvironmentObject private var sync: MobileSyncViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var expiration: CopyExpiration = .never
     @State private var localOnly = true
@@ -62,6 +63,25 @@ struct ClipDetailView: View {
             } footer: {
                 Text("\"This iPhone only\" keeps the copy off Universal Clipboard. Expiry asks iOS to remove the item from the clipboard after the chosen time.")
             }
+            if sync.isActive {
+                Section {
+                    Button {
+                        sync.share(item)
+                    } label: {
+                        Label("Send to my devices", systemImage: "paperplane")
+                    }
+                    .disabled(sync.busy || item.source == .accountSync || item.kind == .file)
+                    if let message = sync.message {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Account sync")
+                } footer: {
+                    Text(item.source == .accountSync
+                         ? "This clip came from one of your devices; it is not sent again."
+                         : "End-to-end encrypted to your trusted devices through your sync folder. Runs only while ClipFox is open.")
+                }
+            }
             Section {
                 Button {
                     model.togglePin(item)
@@ -89,6 +109,17 @@ struct ClipDetailView: View {
                 dismiss()
             }
         }
+        .alert(
+            "This clip looks sensitive",
+            isPresented: Binding(get: { sync.sensitiveShareCandidate != nil },
+                                 set: { if !$0 { sync.sensitiveShareCandidate = nil } })
+        ) {
+            Button("Share anyway", role: .destructive) { sync.confirmSensitiveShare() }
+            Button("Cancel", role: .cancel) { sync.sensitiveShareCandidate = nil }
+        } message: {
+            Text("It looks like a card number, IBAN, private key, API token or one-time code. It is end-to-end encrypted, but every trusted device will be able to read it.")
+        }
+        .onAppear { sync.clearMessage() }
     }
 
     @ViewBuilder

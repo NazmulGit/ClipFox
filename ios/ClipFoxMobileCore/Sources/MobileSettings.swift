@@ -14,13 +14,12 @@ public struct MobileSettings: Codable, Equatable, Sendable {
         self.maxItems = maxItems
     }
 
-    /// Account sync is not part of ClipFox for iPhone in this version. There is no switch for it.
-    public var syncEnabled: Bool { false }
-
-    public static let syncStatusTitle = "Sync is OFF"
+    /// Account sync is opt-in and OFF by default. Its settings live apart from these (MobileAccountSync,
+    /// key "accountSyncSettings.v1"), so turning it on never changes the history settings.
+    public static let syncStatusTitle = "Account sync is OFF by default"
     public static let syncStatusDetail =
-        "ClipFox for iPhone keeps your history only on this iPhone. Account sync is not available in this version, " +
-        "and nothing is uploaded."
+        "Your history stays on this iPhone unless you turn on account sync, accept its consent screen and choose a " +
+        "folder. ClipFox has no server; it syncs only while open (\(MobileSyncText.testLevel))."
 
     func normalized() -> MobileSettings {
         var copy = self

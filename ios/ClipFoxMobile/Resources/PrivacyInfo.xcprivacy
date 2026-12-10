@@ -4,7 +4,9 @@
 <dict>
 	<!-- ClipFox app (includes ClipFoxMobileCore): no tracking, no data collected (nothing leaves the device).
 	     UserDefaults stores ClipFox's own settings (CA92.1) in its own app group suite,
-	     shared only with the ClipFox Share extension (1C8F.1). -->
+	     shared only with the ClipFox Share extension (1C8F.1).
+	     File metadata (size, file type; stat/fstat/attributesOfItem) is read only for files inside the
+	     account-sync folder the user picked with the document picker (3B52.1); account sync is opt-in. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
@@ -20,6 +22,14 @@
 			<array>
 				<string>CA92.1</string>
 				<string>1C8F.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>3B52.1</string>
 			</array>
 		</dict>
 	</array>

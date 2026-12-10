@@ -152,7 +152,9 @@ final class PasteControlFlowTests: TempDirectoryTestCase {
 
     func testSettingsPersistAndSyncStaysOff() throws {
         let f = try makeFixture()
-        XCTAssertFalse(f.model.settings.syncEnabled)
+        let sync = MobileAccountSync(defaults: f.defaults, keyStorage: .inMemoryForTests,
+                                     foreground: MobileSyncForegroundGate(isForeground: true))
+        XCTAssertFalse(sync.isOn, "account sync is OFF by default")
         f.model.updateSettings {
             $0.maxItems = 100
             $0.copyOptions.expiration = .oneDay
@@ -160,11 +162,14 @@ final class PasteControlFlowTests: TempDirectoryTestCase {
         let reloaded = SettingsStore(defaults: f.defaults).load()
         XCTAssertEqual(reloaded.maxItems, 100)
         XCTAssertEqual(reloaded.copyOptions.expiration, .oneDay)
-        XCTAssertFalse(reloaded.syncEnabled)
+        XCTAssertFalse(MobileAccountSync(defaults: f.defaults, keyStorage: .inMemoryForTests,
+                                         foreground: MobileSyncForegroundGate(isForeground: true)).isOn,
+                       "changing history settings never turns account sync on")
         XCTAssertEqual(f.model.store.caps.maxItems, 100)
 
         f.model.updateSettings { $0.maxItems = 7 } // not an offered choice -> normalised to the default
         XCTAssertEqual(f.model.settings.maxItems, HistoryCaps.standard.maxItems)
         XCTAssertTrue(MobileSettings.syncStatusTitle.contains("OFF"))
+        XCTAssertTrue(MobileSettings.syncStatusDetail.contains(MobileSyncText.testLevel))
     }
 }
