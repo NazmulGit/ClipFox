@@ -130,6 +130,7 @@ struct PreferencesRoot: View {
             ScreenshotPrefs(m: model).tabItem { Label("Screenshots", systemImage: "camera.viewfinder") }.tag(PreferencesTab.screenshots)
             SecurityPrefs(m: model).tabItem { Label("Security", systemImage: "lock.shield") }.tag(PreferencesTab.security)
             SyncPrefs(m: model).tabItem { Label("Sync", systemImage: "icloud") }.tag(PreferencesTab.sync)
+            AccountSyncPrefs(m: model).tabItem { Label("Account Sync", systemImage: "person.badge.key") }.tag(PreferencesTab.accountSync)
             CopyBuffersPrefs(m: model).tabItem { Label("Copy Buffers", systemImage: "square.stack") }.tag(PreferencesTab.copyBuffers)
             TypesPrefs(m: model).tabItem { Label("Types", systemImage: "list.bullet.rectangle") }.tag(PreferencesTab.types)
             FriendsPrefs(m: model).tabItem { Label("Friends", systemImage: "person.2") }.tag(PreferencesTab.friends)

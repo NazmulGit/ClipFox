@@ -1,0 +1,162 @@
+# ClipFox for iPhone - XcodeGen spec (https://github.com/yonaskolb/XcodeGen, MIT; build tool only, not shipped).
+# Generate the project with:  cd ios && xcodegen generate
+# The generated ClipFoxMobile.xcodeproj is not committed (*.xcodeproj is in the root .gitignore).
+#
+# Status: builds and unit-tests on simulator in CI; not tested on a physical iPhone.
+# No signing team is configured. CI builds with CODE_SIGNING_ALLOWED=NO and makes ONE unsigned
+# `xcodebuild archive`; only ClipFox.app is installed into the archive (extension and framework are
+# embedded in it, SKIP_INSTALL), so the archive is an iOS App Archive. It cannot be exported or installed.
+
+name: ClipFoxMobile
+
+options:
+  bundleIdPrefix: com.clipfox
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_BITCODE: NO
+
+targets:
+  # Account sync core shared with macOS (CF-SM1): the repository's own Sources/ClipFoxCore files, REFERENCED from
+  # here (not copied) and compiled for iOS as a static library that is linked only into ClipFoxMobileCore.framework
+  # (so the app still embeds exactly one framework). Only the AccountSync folder and the files it depends on are
+  # listed: no network code (UploadEngine.swift / ShareLinks.swift are not part of it) and nothing macOS-only
+  # (ContentSafety.swift is replaced by ClipFoxSyncCoreShims/ImageProbeLimits.swift).
+  ClipFoxSyncCore:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: ../Sources/ClipFoxCore/AccountSync
+      - path: ../Sources/ClipFoxCore/Appearance.swift
+      - path: ../Sources/ClipFoxCore/BeautifyLayout.swift
+      - path: ../Sources/ClipFoxCore/CRC32.swift
+      - path: ../Sources/ClipFoxCore/ClipStore.swift
+      - path: ../Sources/ClipFoxCore/CopyRules.swift
+      - path: ../Sources/ClipFoxCore/LegacyNames.swift
+      - path: ../Sources/ClipFoxCore/Models.swift
+      - path: ../Sources/ClipFoxCore/PasteboardPolicy.swift
+      - path: ../Sources/ClipFoxCore/SQLite.swift
+      - path: ../Sources/ClipFoxCore/SearchQuery.swift
+      - path: ../Sources/ClipFoxCore/SyncEngine.swift
+      - path: ../Sources/ClipFoxCore/ThemeData.swift
+      - path: ../Sources/ClipFoxCore/UpgradingKeychain.swift
+      - path: ../Sources/ClipFoxCore/Vault.swift
+      # ContentSafety.swift is NOT compiled for iOS (its HTML sanitizer uses macOS-only XMLNode); the one constant
+      # the sync sources need comes from this iOS-owned shim.
+      - path: ClipFoxSyncCoreShims
+    settings:
+      base:
+        PRODUCT_NAME: ClipFoxSyncCore
+        PRODUCT_MODULE_NAME: ClipFoxSyncCore
+        APPLICATION_EXTENSION_API_ONLY: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+
+  ClipFoxMobileCore:
+    type: framework
+    platform: iOS
+    sources:
+      - path: ClipFoxMobileCore/Sources
+      - path: ClipFoxMobileCore/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # GPL-3.0 text: the repository-root LICENSE, referenced (not copied into ios/) and copied
+      # unchanged into the bundle at build time. CI compares its sha256 with the root LICENSE.
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: NOTICE.md
+        buildPhase: resources
+    dependencies:
+      # XcodeGen links static-library dependencies only into executables by default; link it into this
+      # framework explicitly (nothing to embed: a static library is copied into the framework binary).
+      - target: ClipFoxSyncCore
+        link: true
+        embed: false
+    settings:
+      base:
+        OTHER_LDFLAGS: ["$(inherited)", "-lsqlite3"]
+        PRODUCT_NAME: ClipFoxMobileCore
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.core
+        GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
+
+  ClipFox:
+    type: application
+    platform: iOS
+    sources:
+      - path: ClipFoxMobile/Sources
+      - path: ClipFoxMobile/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: NOTICE.md
+        buildPhase: resources
+    dependencies:
+      - target: ClipFoxMobileCore
+      - target: ClipFoxShare
+    settings:
+      base:
+        PRODUCT_NAME: ClipFox
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios
+        INFOPLIST_FILE: ClipFoxMobile/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ClipFoxMobile/Support/ClipFoxMobile.entitlements
+        SKIP_INSTALL: NO
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
+
+  ClipFoxShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ClipFoxShare/Sources
+      - path: ClipFoxShare/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - target: ClipFoxMobileCore
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: ClipFoxShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.share
+        INFOPLIST_FILE: ClipFoxShare/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ClipFoxShare/Support/ClipFoxShare.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]
+
+  ClipFoxMobileCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ClipFoxMobileCoreTests
+    dependencies:
+      - target: ClipFoxMobileCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.clipfox.ios.coretests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  ClipFox:
+    build:
+      targets:
+        ClipFox: all
+        ClipFoxMobileCoreTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - name: ClipFoxMobileCoreTests
+    archive:
+      config: Release
